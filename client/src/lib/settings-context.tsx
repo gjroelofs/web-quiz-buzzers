@@ -6,6 +6,7 @@ interface Settings {
   reducedMotion: boolean;
   musicVolume: number; // 0..1
   sfxVolume: number; // 0..1
+  keepScreenOn: boolean;
 }
 
 const DEFAULTS: Settings = {
@@ -13,6 +14,7 @@ const DEFAULTS: Settings = {
   reducedMotion: false,
   musicVolume: 0.6,
   sfxVolume: 0.9,
+  keepScreenOn: true,
 };
 
 const STORAGE_KEY = "buzz-quiz:settings";

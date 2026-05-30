@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { gameSession } from "@client/state/game-session";
 import { useGameState } from "@client/state/game-store";
 import { getRoomCodeFromUrl } from "@client/router";
+import { useSettings } from "@client/lib/settings-context";
+import { useWakeLock } from "@client/hooks/use-wake-lock";
 import { usePreventZoom } from "./use-prevent-zoom";
 import { ConnectionPill } from "./components/connection-pill";
 import { JoinScreen } from "./screens/join-screen";
@@ -18,6 +20,8 @@ import "./phone-styles.css";
 // the local session, and renders the correct subscreen for the current phase.
 export function PhoneClient() {
   usePreventZoom();
+  const { keepScreenOn } = useSettings();
+  useWakeLock(keepScreenOn);
   const state = useGameState();
   const [error, setError] = useState<string | null>(null);
 

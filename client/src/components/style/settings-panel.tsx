@@ -37,6 +37,14 @@ export function SettingsPanel() {
               onChange={(e) => settings.set("reducedMotion", e.target.checked)}
             />
           </label>
+          <label className="flex items-center justify-between gap-2">
+            <span>Keep screen on</span>
+            <input
+              type="checkbox"
+              checked={settings.keepScreenOn}
+              onChange={(e) => settings.set("keepScreenOn", e.target.checked)}
+            />
+          </label>
           <label className="block">
             <span className="text-xs opacity-70">Music volume</span>
             <input
