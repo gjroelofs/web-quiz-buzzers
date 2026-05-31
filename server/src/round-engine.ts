@@ -560,9 +560,9 @@ export function enterFinalWager(
   if (!q) {
     return { state: { ...state, phase: "WINNER" }, clear: ALL_TIMERS };
   }
-  // Grant 50 bonus points to players below 100 so everyone has something to wager.
+  // Add 50 points to players below 100, ensuring a minimum of 50.
   const players = state.players.map((p) =>
-    p.score < 100 ? { ...p, score: p.score + 50 } : p,
+    p.score < 100 ? { ...p, score: Math.max(50, p.score + 50) } : p,
   );
   const { pub: finalPub, answerMap: finalAnswerMap } = toPublic(q);
   return {
