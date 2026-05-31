@@ -258,9 +258,9 @@ export function handleTimerExpired(
       if (state.currentRound !== 1 && state.currentRound !== 3) return { state };
       return openSteal(state, rounds);
     case "STEAL_ANSWER_WINDOW":
-      // Stealer didn't answer in time → reveal, no further changes.
+      // Stealer didn't answer in time → treat as wrong, allow further steals.
       if (state.phase !== "ANSWER_LOCK") return { state };
-      return enterReveal(state, rounds, null, null);
+      return openSteal(state, rounds);
     case "R2_WINDOW":
       // Speed round window over → score whoever answered.
       if (state.phase !== "BUZZ_OPEN" || state.currentRound !== 2) return { state };
@@ -412,13 +412,12 @@ function resolveBuzzAnswer(
 
   // Wrong answer.
   if (isSteal) {
-    // Steal wrong: penalize the stealer, no further attempts.
-    deltas[playerId] = -params.stealWrongPenalty;
-    return enterReveal(state, rounds, shuffledCorrect(state, q.correct), deltas, {
-      buzzedPlayerId: playerId,
-      buzzedAnswer: choice,
-      buzzedCorrect: false,
-    });
+    // Steal wrong: penalize the stealer, allow further steal attempts.
+    const players = state.players.map((p) =>
+      p.id === playerId ? { ...p, score: p.score - params.stealWrongPenalty } : p,
+    );
+    const wrongAnswers = [...(state.wrongAnswers ?? []), choice];
+    return openSteal({ ...state, players, wrongAnswers }, rounds);
   }
   // Original buzzer wrong: open steal window for everyone else.
   const wrongAnswers = [...(state.wrongAnswers ?? []), choice];

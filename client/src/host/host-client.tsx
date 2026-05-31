@@ -131,6 +131,7 @@ export function HostClient() {
 // (BUZZ during BUZZ_OPEN, ANSWER during ANSWER_LOCK or speed BUZZ_OPEN, WAGER
 // preset during FINAL_WAGER). Lookup runs on every event so it always reads
 // the freshest state without a stale closure.
+let lastBuzzSentAt: number | null = null; // buzzWindowEndsAt when we last sent a BUZZ
 function BuzzGameInputs() {
   useBuzzEvent((p, kind) => {
     if (kind !== "press") return;
@@ -150,6 +151,10 @@ function BuzzGameInputs() {
       state.phase === "BUZZ_OPEN" &&
       (state.currentRound === 1 || state.currentRound === 3)
     ) {
+      // Prevent sending multiple BUZZes in the same buzz window (race between
+      // HID report and server STATE_UPDATE round-trip).
+      if (lastBuzzSentAt === state.buzzWindowEndsAt) return;
+      lastBuzzSentAt = state.buzzWindowEndsAt ?? null;
       gameSession.send({ type: "BUZZ", payload: { buzzPlayerId: me.id } });
       return;
     }
