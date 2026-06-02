@@ -22,7 +22,8 @@ export type ClientMessage =
   | { type: "NEXT_QUESTION"; payload?: Record<string, never> }
   | { type: "RESET_GAME"; payload?: Record<string, never> }
   | { type: "TOGGLE_PAUSE"; payload?: Record<string, never> }
-  | { type: "LEAVE"; payload?: { buzzPlayerId?: string } };
+  | { type: "LEAVE"; payload?: { buzzPlayerId?: string } }
+  | { type: "KICK_PLAYER"; payload: { targetPlayerId: string } };
 
 // Server → Client.
 export type ServerMessage =

@@ -86,6 +86,16 @@ function PhaseScreen({ state, me }: { state: ReturnType<typeof useGameState> & o
       return <WaitingScreen state={state} message="Locked. Watch the big screen." />;
     case "FINAL_WAGER":
       return <WagerScreen state={state} me={me} />;
+    case "TIEBREAKER_SCOREBOARD":
+    case "TIEBREAKER_ANNOUNCE":
+      return <WaitingScreen state={state} message="Tie-breaker incoming..." />;
+    case "TIEBREAKER_QUESTION":
+      if (state.tiebreakerPlayerIds?.includes(me.id)) {
+        return <AnswerScreen state={state} me={me} />;
+      }
+      return <WaitingScreen state={state} message="Watch the big screen!" />;
+    case "TIEBREAKER_REVEAL":
+      return <PhoneRevealScreen state={state} />;
     default:
       return <WaitingScreen state={state} />;
   }

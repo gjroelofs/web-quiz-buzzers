@@ -12,11 +12,32 @@ export function JoinScreen({ initialRoomCode, errorMessage }: Props) {
   const [roomCode, setRoomCode] = useState(initialRoomCode);
   const [name, setName] = useState("");
   const [submitted, setSubmitted] = useState(false);
-  const canSubmit = roomCode.length === 4 && name.trim().length > 0 && !submitted;
+  const [kickedRooms, setKickedRooms] = useState<Record<string, number>>({});
+  const [cooldown, setCooldown] = useState(0);
+  const kickedUntil = kickedRooms[roomCode] ?? 0;
+  const isKickedRoom = cooldown > 0 && kickedUntil > Date.now();
+  const canSubmit = roomCode.length === 4 && name.trim().length > 0 && !submitted && !isKickedRoom;
 
   useEffect(() => {
-    if (errorMessage) setSubmitted(false);
+    if (errorMessage) {
+      setSubmitted(false);
+      if (errorMessage.includes("KICKED")) {
+        setKickedRooms((prev) => ({ ...prev, [roomCode]: Date.now() + 20_000 }));
+      }
+    }
   }, [errorMessage]);
+
+  useEffect(() => {
+    const until = kickedRooms[roomCode];
+    if (!until) { setCooldown(0); return; }
+    const tick = () => {
+      const remaining = Math.ceil((until - Date.now()) / 1000);
+      setCooldown(Math.max(0, remaining));
+    };
+    tick();
+    const id = setInterval(tick, 500);
+    return () => clearInterval(id);
+  }, [kickedRooms, roomCode]);
 
   const onJoin = () => {
     if (!canSubmit) return;
@@ -107,7 +128,7 @@ export function JoinScreen({ initialRoomCode, errorMessage }: Props) {
               : "bg-gray-700 text-gray-400"
           } text-xl font-display py-5 rounded uppercase tracking-[0.3em] overflow-hidden`}
         >
-          <span className="relative z-10">{submitted ? "Joining…" : "Join Game"}</span>
+          <span className="relative z-10">{submitted ? "Joining…" : isKickedRoom ? `Wait ${cooldown}s` : "Join Game"}</span>
           {canSubmit && <span className="scan-sweep-bar animate-scan-sweep" />}
         </MagneticButton>
       </motion.div>

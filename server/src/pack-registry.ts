@@ -45,7 +45,7 @@ export class PackRegistry {
     const r1 = nonFinal.slice(0, half);
     const r2 = nonFinal.slice(half);
 
-    return { r1, r2, r3, final };
+    return { r1, r2, r3, final, tiebreaker: pack.tiebreaker };
   }
 }
 

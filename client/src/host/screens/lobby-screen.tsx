@@ -306,19 +306,29 @@ function PhonePlayerRow({ player }: { player: Player }) {
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0 }}
       transition={{ type: "spring", stiffness: 240, damping: 18 }}
-      className="relative border-2 border-neon-cyan bg-cyan-950/40 shadow-neon-cyan rounded p-3 overflow-visible"
+      className="relative border-2 border-neon-cyan bg-cyan-950/40 shadow-neon-cyan rounded p-0 overflow-hidden flex"
     >
-      <div className="flex items-center gap-2 mb-2">
-        <span
-          className={`inline-block w-3 h-3 rounded-full ${
-            player.connected ? "bg-neon-green animate-pulse" : "bg-gray-500"
-          }`}
-        />
-        <span className="font-display text-sm tracking-wider">📱</span>
+      <div className="flex-1 min-w-0 p-3">
+        <div className="flex items-center gap-2 mb-2">
+          <span
+            className={`inline-block w-3 h-3 rounded-full ${
+              player.connected ? "bg-neon-green animate-pulse" : "bg-gray-500"
+            }`}
+          />
+          <span className="font-display text-sm tracking-wider">📱</span>
+        </div>
+        <p className="text-lg font-display tracking-wider text-cyan-100 truncate">
+          {player.name}
+        </p>
       </div>
-      <p className="text-lg font-display tracking-wider text-cyan-100 truncate">
-        {player.name}
-      </p>
+      <button
+        type="button"
+        onClick={() => gameSession.send({ type: "KICK_PLAYER", payload: { targetPlayerId: player.id } })}
+        className="w-10 flex items-center justify-center bg-red-900/40 hover:bg-red-700/60 text-red-400 hover:text-red-100 text-sm font-display shrink-0"
+        title="Kick player"
+      >
+        ✕
+      </button>
     </motion.div>
   );
 }

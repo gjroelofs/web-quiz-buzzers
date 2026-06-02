@@ -14,6 +14,10 @@ export type GamePhase =
   | "REVEAL"
   | "SCOREBOARD"
   | "FINAL_WAGER"
+  | "TIEBREAKER_SCOREBOARD"
+  | "TIEBREAKER_ANNOUNCE"
+  | "TIEBREAKER_QUESTION"
+  | "TIEBREAKER_REVEAL"
   | "WINNER";
 
 export type DeviceType = "phone" | "buzz";
@@ -77,4 +81,5 @@ export interface GameState {
   paused?: boolean;
   autoAdvanceAt?: number;
   startedAt?: number;
+  tiebreakerPlayerIds?: string[];
 }

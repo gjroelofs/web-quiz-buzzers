@@ -4,7 +4,6 @@ import type { GameState } from "@shared/game-state";
 import { gameSession } from "@client/state/game-session";
 import { useConfetti } from "@client/lib/use-confetti";
 import { useScreenShake } from "@client/lib/use-screen-shake";
-import { PlayerAvatar } from "../components/player-avatar";
 import {
   AnimatedBg,
   CountUp,
@@ -20,17 +19,11 @@ interface Props {
   state: GameState;
 }
 
-const PODIUM_LABELS = ["1st", "2nd", "3rd"];
-const PODIUM_HEIGHTS = ["h-72", "h-56", "h-44"];
-const PODIUM_BG = [
-  "bg-gradient-to-b from-yellow-300 to-yellow-500",
-  "bg-gradient-to-b from-cyan-200 to-cyan-400",
-  "bg-gradient-to-b from-orange-300 to-orange-500",
-];
-
 export function WinnerScreen({ state }: Props) {
   const ranked = [...state.players].sort((a, b) => b.score - a.score);
-  const top3 = ranked.slice(0, 3);
+  const topScore = ranked[0]?.score ?? 0;
+  const winners = ranked.filter((p) => p.score === topScore);
+  const isCoWin = winners.length > 1;
   const { storm, cannons } = useConfetti();
   const shake = useScreenShake();
 
@@ -60,125 +53,130 @@ export function WinnerScreen({ state }: Props) {
         className="absolute inset-0 m-auto opacity-30 pointer-events-none"
       />
 
-      <SlamIn flash="gold" scaleFrom={4.5} durationIn={0.7}>
-        <h1 className="text-8xl md:text-9xl font-display text-neon-gold tracking-widest mt-6 text-glow-gold animate-chromatic-shake">
-          WINNER!
-        </h1>
-      </SlamIn>
+      <div className="border-2 border-neon-pink/40 rounded-xl bg-black/40 backdrop-blur-sm px-10 py-6 flex flex-col items-center">
+        <SlamIn flash="gold" scaleFrom={4.5} durationIn={0.7}>
+          <h1 className="text-6xl md:text-7xl font-display text-neon-gold tracking-widest text-glow-gold animate-chromatic-shake">
+            {isCoWin ? "WINNERS!" : "WINNER!"}
+          </h1>
+        </SlamIn>
 
-      {ranked[0] && (
-        <motion.p
-          initial={{ y: 30, opacity: 0, scale: 0.7 }}
-          animate={{ y: 0, opacity: 1, scale: 1 }}
-          transition={{ delay: 0.7, duration: 0.6, ease: [0.34, 1.56, 0.64, 1] }}
-          className="mt-3 text-4xl md:text-5xl font-display text-neon-gold text-glow-gold"
-        >
-          <SplitText
-            text={ranked[0].name}
-            stagger={0.08}
-            duration={0.7}
-            delay={0.8}
-            ease="back.out(2.5)"
-            animKey={ranked[0].id}
-          />
-        </motion.p>
-      )}
+        {ranked[0] && (
+          <motion.p
+            initial={{ y: 30, opacity: 0, scale: 0.7 }}
+            animate={{ y: 0, opacity: 1, scale: 1 }}
+            transition={{ delay: 0.7, duration: 0.6, ease: [0.34, 1.56, 0.64, 1] }}
+            className="mt-3 text-8xl md:text-9xl font-display text-neon-pink text-glow-pink"
+          >
+            <SplitText
+              text={winners.map((w) => w.name).join(" & ")}
+              stagger={0.08}
+              duration={0.7}
+              delay={0.8}
+              ease="back.out(2.5)"
+              animKey={winners.map((w) => w.id).join("-")}
+            />
+          </motion.p>
+        )}
+      </div>
 
-      <div className="mt-12 flex items-end justify-center gap-6 w-full max-w-3xl relative z-10">
-        {[1, 0, 2].map((podiumIdx) => {
-          const player = top3[podiumIdx];
-          if (!player) return <div key={podiumIdx} className="flex-1" />;
-          const isWinner = podiumIdx === 0;
+      <div className="mt-12 flex items-end gap-8 w-full max-w-2xl mx-auto relative z-10 h-[50vh]">
+        {ranked.map((player, idx) => {
+          const isWinner = player.score === topScore;
+          const ratio = topScore > 0 ? player.score / topScore : 0;
           return (
             <motion.div
               key={player.id}
-              initial={{ y: 200, opacity: 0, rotateX: -45 }}
-              animate={{ y: 0, opacity: 1, rotateX: 0 }}
+              initial={{ y: 100, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
               transition={{
-                duration: 0.7,
-                delay: 1.0 + podiumIdx * 0.25,
+                duration: 0.6,
+                delay: 1.0 + idx * 0.15,
                 ease: [0.16, 1.4, 0.3, 1],
               }}
-              className="flex-1 flex flex-col items-center"
-              style={{ transformStyle: "preserve-3d" }}
+              className="flex-1 flex flex-col items-center h-full"
+              style={{ containerType: "inline-size" }}
             >
-              <div className="relative">
-                {isWinner && <Shockwave active color="#ffd700" size={220} rings={4} />}
+              <div className="relative shrink-0">
+                {isWinner && idx === 0 && <Shockwave active color="#ffd700" size={160} rings={3} />}
                 <motion.div
-                  animate={
-                    isWinner
-                      ? { y: [0, -10, 0] }
-                      : { y: [0, -4, 0] }
-                  }
-                  transition={{
-                    duration: isWinner ? 1.8 : 2.6,
-                    repeat: Infinity,
-                    ease: "easeInOut",
-                  }}
+                  animate={isWinner ? { y: [0, -6, 0] } : {}}
+                  transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
                 >
-                  <PlayerAvatar player={player} size="lg" highlight={isWinner} />
+                  {(() => {
+                    const rank = ranked.filter((p) => p.score > player.score).length + 1;
+                    if (rank > 3) return null;
+                    const colors = {
+                      1: { fill: "#ffd700", glow: "drop-shadow(0 0 8px #ffd700) drop-shadow(0 0 20px #ffa500)" },
+                      2: { fill: "#c0c0c0", glow: "drop-shadow(0 0 8px #c0c0c0) drop-shadow(0 0 16px #8a9ba8)" },
+                      3: { fill: "#cd7f32", glow: "drop-shadow(0 0 8px #cd7f32) drop-shadow(0 0 16px #8b4513)" },
+                    }[rank as 1 | 2 | 3];
+                    return (
+                      <svg width="144" height="144" viewBox="0 0 64 64" style={{ filter: colors.glow }}>
+                        {/* Ribbon */}
+                        <path d="M22 4l10 20 10-20" fill={colors.fill} opacity="0.5" />
+                        {/* Medal circle */}
+                        <circle cx="32" cy="38" r="18" fill={colors.fill} />
+                        <circle cx="32" cy="38" r="14" fill="none" stroke="#fff" strokeWidth="1.5" opacity="0.4" />
+                        {/* Rank number */}
+                        <text x="32" y="44" textAnchor="middle" fontSize="18" fontWeight="bold" fill="#000" opacity="0.7">{rank}</text>
+                      </svg>
+                    );
+                  })()}
                 </motion.div>
               </div>
-              <p
-                className={`mt-2 font-display tracking-wider truncate max-w-full text-center ${
-                  isWinner ? "text-neon-gold text-2xl text-glow-gold" : ""
-                }`}
-              >
-                {player.name}
-              </p>
-              <p
-                className={`font-display tabular-nums ${
-                  isWinner ? "text-neon-gold text-3xl text-glow-gold" : "text-yellow-300"
-                }`}
-              >
-                <CountUp
-                  value={player.score}
-                  duration={1.4}
-                  delay={1.2 + podiumIdx * 0.2}
-                />
-              </p>
-              <div
-                className={`${PODIUM_HEIGHTS[podiumIdx]} ${PODIUM_BG[podiumIdx]} relative w-full mt-2 rounded-t flex items-start justify-center pt-2 text-black font-display tracking-widest overflow-hidden ${
-                  isWinner ? "shadow-neon-gold animate-bob" : ""
-                }`}
-              >
-                <span className="relative z-10">{PODIUM_LABELS[podiumIdx]}</span>
-                <span className="scan-sweep-bar animate-scan-sweep" />
+              <div className="flex-1 w-full flex flex-col items-center justify-end mt-2">
+                {ratio < 0.4 && (
+                  <>
+                    <p className={`font-display tracking-wider w-full text-center overflow-hidden text-ellipsis whitespace-nowrap h-[2.5rem] flex items-center justify-center ${isWinner ? "text-neon-gold text-glow-gold" : ""}`} style={{ fontSize: `clamp(0.9rem, ${Math.min(80, 100 / Math.max(player.name.length, 1))}cqi, 2.5rem)` }}>
+                      {player.name}
+                    </p>
+                    <p className={`font-display tabular-nums text-3xl mb-1 ${isWinner ? "text-neon-gold text-glow-gold" : "text-yellow-300"}`} style={{ fontSize: "clamp(1.75rem, 22cqi, 3rem)" }}>
+                      <CountUp value={player.score} duration={1.2} delay={1.0 + idx * 0.1} />
+                    </p>
+                  </>
+                )}
+                <motion.div
+                  initial={{ height: 0 }}
+                  animate={{ height: `${ratio * 100}%` }}
+                  transition={{ duration: 1.0, delay: 1.2 + idx * 0.1, ease: [0.16, 1, 0.3, 1] }}
+                  className={`w-full rounded-t overflow-hidden shrink-0 flex flex-col items-center justify-start pt-2 ${
+                    (() => {
+                      const rank = ranked.filter((p) => p.score > player.score).length + 1;
+                      if (rank === 1) return "bg-gradient-to-b from-yellow-300 to-yellow-500 shadow-neon-gold";
+                      if (rank === 2) return "bg-gradient-to-b from-gray-200 to-gray-400";
+                      if (rank === 3) return "bg-gradient-to-b from-orange-300 to-orange-600";
+                      return "bg-gradient-to-b from-white/60 to-white/40";
+                    })()
+                  }`}
+                >
+                  {ratio >= 0.4 && (
+                    <>
+                      <p className="font-display tracking-wider w-full text-center overflow-hidden text-ellipsis whitespace-nowrap h-[2.5rem] flex items-center justify-center text-black/80 px-1" style={{ fontSize: `clamp(0.9rem, ${Math.min(80, 100 / Math.max(player.name.length, 1))}cqi, 2.5rem)` }}>
+                        {player.name}
+                      </p>
+                      <p className="font-display tabular-nums text-black/80" style={{ fontSize: "clamp(1.75rem, 22cqi, 3rem)" }}>
+                        <CountUp value={player.score} duration={1.2} delay={1.0 + idx * 0.1} />
+                      </p>
+                    </>
+                  )}
+                </motion.div>
               </div>
             </motion.div>
           );
         })}
       </div>
       {/* Full scores */}
-      <motion.ul
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 2.0 }}
-        className={`mt-8 w-full max-w-4xl grid gap-2 grid-flow-col ${
-          ranked.length > 8 ? "grid-rows-4 grid-cols-3" : ranked.length > 4 ? "grid-rows-4 grid-cols-2" : "grid-rows-[repeat(auto-fill,1fr)]"
-        }`}
-      >
-        {ranked.map((p, idx) => (
-          <li key={p.id} className={`flex items-center gap-3 px-4 py-2 rounded border ${
-            idx === 0 ? "border-neon-gold bg-yellow-950/40" : "border-cyan-900/60 bg-cyan-950/40"
-          }`}>
-            <span className={`w-6 text-right font-display ${idx === 0 ? "text-neon-gold" : "text-cyan-300"}`}>{idx + 1}</span>
-            <span className={`font-display tracking-wider flex-1 truncate ${idx === 0 ? "text-neon-gold" : ""}`}>{p.name}</span>
-            <span className={`font-display tabular-nums ${idx === 0 ? "text-neon-gold" : ""}`}>{p.score}</span>
-          </li>
-        ))}
-      </motion.ul>
       <motion.div
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 2.4, duration: 0.5 }}
-        className="mt-10 relative"
+        className="mt-16 relative"
       >
         <span className="absolute inset-0 rounded animate-pulse-ring border-2 border-neon-pink" />
         <MagneticButton
           onClick={() => gameSession.send({ type: "RESET_GAME" })}
           strength={0.45}
-          className="relative px-8 py-4 bg-neon-pink text-black font-display uppercase tracking-[0.3em] rounded shadow-neon overflow-hidden"
+          className="relative px-12 py-6 bg-neon-pink text-black font-display text-2xl uppercase tracking-[0.3em] rounded shadow-neon overflow-hidden"
         >
           <span className="relative z-10">Play Again</span>
           <span className="scan-sweep-bar animate-scan-sweep" />

@@ -8,6 +8,12 @@ import { RevealScreen } from "./screens/reveal-screen";
 import { RoundScoreboardScreen } from "./screens/round-scoreboard-screen";
 import { FinalWagerScreen } from "./screens/final-wager-screen";
 import { WinnerScreen } from "./screens/winner-screen";
+import {
+  TiebreakerScoreboardScreen,
+  TiebreakerAnnounceScreen,
+  TiebreakerQuestionScreen,
+  TiebreakerRevealScreen,
+} from "./screens/tiebreaker-screen";
 
 interface ServerInfo {
   lanIps: string[];
@@ -64,6 +70,30 @@ const PHASE_VARIANTS: Record<string, { initial: any; animate: any; exit: any; tr
     exit: { opacity: 0, scale: 0.8 },
     transition: { duration: 0.55, ease: [0.16, 1.4, 0.3, 1] },
   },
+  TIEBREAKER_SCOREBOARD: {
+    initial: { opacity: 0, y: 60, scale: 0.95 },
+    animate: { opacity: 1, y: 0, scale: 1 },
+    exit: { opacity: 0, y: -30, scale: 0.95 },
+    transition: { duration: 0.5, ease: [0.16, 1.4, 0.3, 1] },
+  },
+  TIEBREAKER_ANNOUNCE: {
+    initial: { opacity: 0, scale: 1.4, filter: "blur(12px)" },
+    animate: { opacity: 1, scale: 1, filter: "blur(0px)" },
+    exit: { opacity: 0, scale: 0.9 },
+    transition: { duration: 0.6, ease: [0.16, 1, 0.3, 1] },
+  },
+  TIEBREAKER_QUESTION: {
+    initial: { opacity: 0, x: 60 },
+    animate: { opacity: 1, x: 0 },
+    exit: { opacity: 0, x: -60 },
+    transition: { duration: 0.35, ease: "easeOut" },
+  },
+  TIEBREAKER_REVEAL: {
+    initial: { opacity: 0, y: 24 },
+    animate: { opacity: 1, y: 0 },
+    exit: { opacity: 0, y: -24 },
+    transition: { duration: 0.35, ease: "easeOut" },
+  },
 };
 
 const DEFAULT_VARIANT = {
@@ -111,6 +141,14 @@ function renderScreen(state: GameState) {
       return <FinalWagerScreen state={state} />;
     case "WINNER":
       return <WinnerScreen state={state} />;
+    case "TIEBREAKER_SCOREBOARD":
+      return <TiebreakerScoreboardScreen state={state} />;
+    case "TIEBREAKER_ANNOUNCE":
+      return <TiebreakerAnnounceScreen state={state} />;
+    case "TIEBREAKER_QUESTION":
+      return <TiebreakerQuestionScreen state={state} />;
+    case "TIEBREAKER_REVEAL":
+      return <TiebreakerRevealScreen state={state} />;
     default:
       return null;
   }

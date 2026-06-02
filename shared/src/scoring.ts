@@ -34,6 +34,11 @@ export const REVEAL_AUTO_ADVANCE_MS = 6_000;
 // us not stall forever if nobody buzzes; clients may also trigger via host.
 export const BUZZ_OPEN_IDLE_MS = 15_000;
 
+// Tiebreaker
+export const TIEBREAKER_SCOREBOARD_MS = 5_000;
+export const TIEBREAKER_ANNOUNCE_MS = 5_000;
+export const TIEBREAKER_WINDOW_MS = 10_000;
+
 export interface RoundParams {
   baseline: number;
   stealMultiplier: number;

@@ -32,11 +32,24 @@ export class Room {
   roundQuestions: RoundQuestions | null = null;
   private sockets = new Map<string, ServerWebSocket<SocketData>>();
   private disconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private kickedUntil = new Map<string, number>(); // playerName → timestamp
   private readonly timers = new TimerManager();
   private pausedGameTimer: { event: TimerEvent; remainingMs: number } | null = null;
 
   constructor(roomCode: string, hostId: string) {
     this.state = initialState(roomCode, hostId);
+  }
+
+  recordKick(playerName: string): void {
+    this.kickedUntil.set(playerName.toLowerCase(), Date.now() + 20_000);
+  }
+
+  isKickBanned(playerName: string): number {
+    const until = this.kickedUntil.get(playerName.toLowerCase());
+    if (!until) return 0;
+    const remaining = until - Date.now();
+    if (remaining <= 0) { this.kickedUntil.delete(playerName.toLowerCase()); return 0; }
+    return remaining;
   }
 
   // Loads + assigns pack questions, then transitions LOBBY → ROUND_INTRO.

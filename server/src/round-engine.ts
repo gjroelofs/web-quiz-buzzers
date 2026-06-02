@@ -25,6 +25,9 @@ import {
   ROUND_INTRO_AUTO_ADVANCE_MS,
   SCOREBOARD_AUTO_ADVANCE_MS,
   STEAL_ANSWER_WINDOW_MS,
+  TIEBREAKER_ANNOUNCE_MS,
+  TIEBREAKER_SCOREBOARD_MS,
+  TIEBREAKER_WINDOW_MS,
   computeR2Score,
   paramsForRound,
 } from "@shared/scoring";
@@ -44,6 +47,9 @@ export type TimerEvent =
   | "R2_WINDOW"
   | "FINAL_WAGER_WINDOW"
   | "FINAL_ANSWER_WINDOW"
+  | "TIEBREAKER_SCOREBOARD"
+  | "TIEBREAKER_ANNOUNCE"
+  | "TIEBREAKER_WINDOW"
   | "AUTO_ADVANCE";
 
 const ALL_TIMERS: string[] = [
@@ -53,6 +59,9 @@ const ALL_TIMERS: string[] = [
   "R2_WINDOW",
   "FINAL_WAGER_WINDOW",
   "FINAL_ANSWER_WINDOW",
+  "TIEBREAKER_SCOREBOARD",
+  "TIEBREAKER_ANNOUNCE",
+  "TIEBREAKER_WINDOW",
   "AUTO_ADVANCE",
 ];
 
@@ -78,7 +87,7 @@ export function advanceFromIntroOrReveal(
       nextRound = (nextRound + 1) as RoundIndex;
     }
     if (nextRound > 4) {
-      return { state: { ...state, phase: "WINNER" }, clear: ALL_TIMERS };
+      return maybeEnterTiebreaker(state, rounds);
     }
     // Round 4 (final) enters via FINAL_WAGER, not ROUND_INTRO.
     if (nextRound === 4) {
@@ -115,7 +124,7 @@ export function advanceFromIntroOrReveal(
     }
     // End of this round. Final → WINNER. Otherwise → SCOREBOARD.
     if (state.currentRound === 4) {
-      return { state: { ...state, phase: "WINNER" }, clear: ALL_TIMERS };
+      return maybeEnterTiebreaker(state, rounds);
     }
     return {
       state: { ...state, phase: "SCOREBOARD", currentQuestion: undefined },
@@ -130,6 +139,26 @@ export function advanceFromIntroOrReveal(
   // From ANSWER_LOCK, host can skip → reveal with no scoring.
   if (state.phase === "ANSWER_LOCK") {
     return enterReveal(state, rounds, null, null);
+  }
+  // Tiebreaker reveal → WINNER.
+  if (state.phase === "TIEBREAKER_REVEAL") {
+    return { state: { ...state, phase: "WINNER" }, clear: ALL_TIMERS };
+  }
+  // Tiebreaker scoreboard → announce (host skip).
+  if (state.phase === "TIEBREAKER_SCOREBOARD") {
+    return {
+      state: { ...state, phase: "TIEBREAKER_ANNOUNCE" },
+      clear: ALL_TIMERS,
+      schedule: { name: "TIEBREAKER_ANNOUNCE", delayMs: TIEBREAKER_ANNOUNCE_MS, event: "TIEBREAKER_ANNOUNCE" },
+    };
+  }
+  // Tiebreaker announce → question (host skip).
+  if (state.phase === "TIEBREAKER_ANNOUNCE") {
+    return enterTiebreakerQuestion(state, rounds);
+  }
+  // Tiebreaker question → resolve (host skip).
+  if (state.phase === "TIEBREAKER_QUESTION") {
+    return resolveTiebreaker(state, rounds);
   }
   // From FINAL_WAGER, host can skip → open the question for answering immediately.
   if (state.phase === "FINAL_WAGER") {
@@ -219,6 +248,22 @@ export function handleAnswer(
     }
     return { state: { ...state, speedRoundAnswers: next } };
   }
+  // Tiebreaker speed question: only tied players answer.
+  if (state.phase === "TIEBREAKER_QUESTION") {
+    if (!state.tiebreakerPlayerIds?.includes(playerId)) return { state };
+    const prior = state.speedRoundAnswers?.[playerId];
+    if (prior) return { state };
+    const ts = Date.now();
+    const next: Record<string, SpeedRoundAnswer> = {
+      ...(state.speedRoundAnswers ?? {}),
+      [playerId]: { choice, timestamp: ts },
+    };
+    const allAnswered = state.tiebreakerPlayerIds.every((id) => next[id] != null);
+    if (allAnswered) {
+      return resolveTiebreaker({ ...state, speedRoundAnswers: next }, rounds);
+    }
+    return { state: { ...state, speedRoundAnswers: next } };
+  }
   return { state };
 }
 
@@ -281,7 +326,23 @@ export function handleTimerExpired(
         }
         return advanceFromIntroOrReveal(state, rounds);
       }
+      if (state.phase === "TIEBREAKER_REVEAL") {
+        return { state: { ...state, phase: "WINNER" }, clear: ALL_TIMERS };
+      }
       return { state };
+    case "TIEBREAKER_SCOREBOARD":
+      if (state.phase !== "TIEBREAKER_SCOREBOARD") return { state };
+      return {
+        state: { ...state, phase: "TIEBREAKER_ANNOUNCE" },
+        clear: ALL_TIMERS,
+        schedule: { name: "TIEBREAKER_ANNOUNCE", delayMs: TIEBREAKER_ANNOUNCE_MS, event: "TIEBREAKER_ANNOUNCE" },
+      };
+    case "TIEBREAKER_ANNOUNCE":
+      if (state.phase !== "TIEBREAKER_ANNOUNCE") return { state };
+      return enterTiebreakerQuestion(state, rounds);
+    case "TIEBREAKER_WINDOW":
+      if (state.phase !== "TIEBREAKER_QUESTION") return { state };
+      return resolveTiebreaker(state, rounds);
   }
 }
 
@@ -340,7 +401,7 @@ function enterQuestionAndOpen(
   if (!q) {
     // Fall through to round end if asked for a non-existent question.
     if (state.currentRound === 4) {
-      return { state: { ...state, phase: "WINNER" }, clear: ALL_TIMERS };
+      return maybeEnterTiebreaker(state, rounds);
     }
     return {
       state: { ...state, phase: "SCOREBOARD", currentQuestion: undefined },
@@ -595,4 +656,76 @@ function autoCompleteFinalWagers(state: GameState): EngineResult {
     if (wagers[p.id] == null) wagers[p.id] = Math.floor(p.score * 0.2);
   }
   return enterFinalQuestion({ ...state, wagers });
+}
+
+// === Tiebreaker logic ======================================================
+
+function maybeEnterTiebreaker(state: GameState, rounds: RoundQuestions): EngineResult {
+  if (!rounds.tiebreaker) {
+    return { state: { ...state, phase: "WINNER" }, clear: ALL_TIMERS };
+  }
+  const sorted = [...state.players].sort((a, b) => b.score - a.score);
+  const topScore = sorted[0]?.score ?? 0;
+  const tied = sorted.filter((p) => p.score === topScore);
+  if (tied.length < 2) {
+    return { state: { ...state, phase: "WINNER" }, clear: ALL_TIMERS };
+  }
+  // Enter tiebreaker scoreboard (5s), then announce, then question.
+  return {
+    state: {
+      ...state,
+      phase: "TIEBREAKER_SCOREBOARD",
+      tiebreakerPlayerIds: tied.map((p) => p.id),
+      currentQuestion: undefined,
+    },
+    clear: ALL_TIMERS,
+    schedule: { name: "TIEBREAKER_SCOREBOARD", delayMs: TIEBREAKER_SCOREBOARD_MS, event: "TIEBREAKER_SCOREBOARD" },
+  };
+}
+
+function enterTiebreakerQuestion(state: GameState, rounds: RoundQuestions): EngineResult {
+  const q = rounds.tiebreaker;
+  if (!q) return { state: { ...state, phase: "WINNER" }, clear: ALL_TIMERS };
+  const { pub, answerMap } = toPublic(q);
+  return {
+    state: {
+      ...state,
+      phase: "TIEBREAKER_QUESTION",
+      currentQuestion: pub,
+      answerMap,
+      speedRoundAnswers: {},
+      buzzWindowEndsAt: Date.now() + TIEBREAKER_WINDOW_MS,
+    },
+    clear: ALL_TIMERS,
+    schedule: { name: "TIEBREAKER_WINDOW", delayMs: TIEBREAKER_WINDOW_MS, event: "TIEBREAKER_WINDOW" },
+  };
+}
+
+function resolveTiebreaker(state: GameState, rounds: RoundQuestions): EngineResult {
+  const q = rounds.tiebreaker;
+  if (!q) return { state: { ...state, phase: "WINNER" }, clear: ALL_TIMERS };
+  const tiedIds = state.tiebreakerPlayerIds ?? [];
+  const startedAt = (state.buzzWindowEndsAt ?? Date.now()) - TIEBREAKER_WINDOW_MS;
+  const deltas: Record<string, number> = {};
+  for (const p of state.players) deltas[p.id] = 0;
+  for (const id of tiedIds) {
+    const ans = state.speedRoundAnswers?.[id];
+    if (!ans) continue;
+    const elapsed = ans.timestamp - startedAt;
+    deltas[id] = computeR2Score((state.answerMap?.[ans.choice] ?? ans.choice) === q.correct, elapsed);
+  }
+  // Apply deltas.
+  const players = state.players.map((p) => ({ ...p, score: p.score + (deltas[p.id] ?? 0) }));
+  const correctIndex = state.answerMap ? state.answerMap.indexOf(q.correct) : q.correct;
+  return {
+    state: {
+      ...state,
+      phase: "TIEBREAKER_REVEAL",
+      players,
+      lastReveal: { correctIndex: correctIndex >= 0 ? correctIndex : q.correct, scoreDeltas: deltas },
+      speedRoundAnswers: state.speedRoundAnswers,
+    },
+    clear: ALL_TIMERS,
+    schedule: { name: "AUTO_ADVANCE", delayMs: REVEAL_AUTO_ADVANCE_MS, event: "AUTO_ADVANCE" },
+  };
 }

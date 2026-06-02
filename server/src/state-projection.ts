@@ -21,7 +21,7 @@ export function projectStateForBroadcast(state: GameState): GameState {
 
   // Strip per-player speed-round picks (and timestamps) until reveal — keep
   // keys for "X/N answered" counter UI on the host screen.
-  if (state.speedRoundAnswers && state.phase !== "REVEAL") {
+  if (state.speedRoundAnswers && state.phase !== "REVEAL" && state.phase !== "TIEBREAKER_REVEAL") {
     const ids = Object.keys(state.speedRoundAnswers);
     if (ids.length > 0) {
       const stripped: Record<string, { choice: number; timestamp: number }> = {};

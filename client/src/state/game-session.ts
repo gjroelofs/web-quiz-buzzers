@@ -121,8 +121,9 @@ export class GameSession {
         for (const l of this.errorListeners) l(msg.payload);
         // If the server says PLAYER_NOT_FOUND on auto-reconnect, our stored
         // session is stale — clear it so the user can re-join cleanly.
-        if (msg.payload.code === "PLAYER_NOT_FOUND" || msg.payload.code === "ROOM_NOT_FOUND") {
+        if (msg.payload.code === "PLAYER_NOT_FOUND" || msg.payload.code === "ROOM_NOT_FOUND" || msg.payload.code === "KICKED") {
           this.clearStored();
+          setGameState(null);
         }
         return;
       case "PONG":

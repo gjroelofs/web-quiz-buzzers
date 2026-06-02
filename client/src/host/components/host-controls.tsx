@@ -7,6 +7,8 @@ import {
   ROUND_INTRO_AUTO_ADVANCE_MS,
   REVEAL_AUTO_ADVANCE_MS,
   SCOREBOARD_AUTO_ADVANCE_MS,
+  TIEBREAKER_SCOREBOARD_MS,
+  TIEBREAKER_ANNOUNCE_MS,
 } from "@shared/scoring";
 
 interface Props {
@@ -18,6 +20,9 @@ function autoAdvanceDuration(state: GameState): number {
     case "ROUND_INTRO": return ROUND_INTRO_AUTO_ADVANCE_MS;
     case "REVEAL": return REVEAL_AUTO_ADVANCE_MS;
     case "SCOREBOARD": return SCOREBOARD_AUTO_ADVANCE_MS;
+    case "TIEBREAKER_SCOREBOARD": return TIEBREAKER_SCOREBOARD_MS;
+    case "TIEBREAKER_ANNOUNCE": return TIEBREAKER_ANNOUNCE_MS;
+    case "TIEBREAKER_REVEAL": return REVEAL_AUTO_ADVANCE_MS;
     default: return 0;
   }
 }
@@ -142,6 +147,14 @@ function nextLabel(state: GameState): string | null {
       return "Continue";
     case "SCOREBOARD":
       return state.currentRound === 3 ? "Final Round!" : "Next Round";
+    case "TIEBREAKER_SCOREBOARD":
+      return "Skip";
+    case "TIEBREAKER_ANNOUNCE":
+      return "Skip";
+    case "TIEBREAKER_QUESTION":
+      return "Skip";
+    case "TIEBREAKER_REVEAL":
+      return "Continue";
     default:
       return null;
   }

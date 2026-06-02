@@ -98,5 +98,13 @@
       "difficulty": 1,
       "media": null
     }
-  ]
+  ],
+  "tiebreaker": {
+    "text": "Which element has the chemical symbol 'Au'?",
+    "answers": ["Silver", "Gold", "Copper", "Iron"],
+    "correct": 1,
+    "category": "Science",
+    "difficulty": 2,
+    "media": null
+  }
 }

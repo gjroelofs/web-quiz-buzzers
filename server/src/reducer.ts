@@ -98,6 +98,14 @@ export function reduce(state: GameState, action: Action): GameState {
       };
     }
 
+    case "KICK_PLAYER": {
+      if (action.playerId !== state.hostId) return state;
+      if (state.phase !== "LOBBY") return state;
+      const targetId = action.payload.targetPlayerId;
+      if (targetId === state.hostId) return state;
+      return { ...state, players: state.players.filter((p) => p.id !== targetId) };
+    }
+
     // Round-specific actions land in phase 7. For now they are accepted but
     // do not modify state — keeps the protocol surface stable so phase 5/6
     // clients can wire UI without breaking.

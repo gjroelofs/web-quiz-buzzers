@@ -36,6 +36,7 @@ export const PackSchema = z.object({
   name: z.string().min(1).max(80),
   description: z.string().min(1).max(400),
   questions: z.array(QuestionSchema).min(1).max(500),
+  tiebreaker: QuestionSchema.optional(),
 });
 
 export type Question = z.infer<typeof QuestionSchema>;
@@ -48,4 +49,5 @@ export interface RoundQuestions {
   r2: Question[]; // speed
   r3: Question[]; // picture/audio (prefers media-bearing)
   final: Question[]; // wager pool
+  tiebreaker?: Question; // optional speed-style tiebreaker
 }

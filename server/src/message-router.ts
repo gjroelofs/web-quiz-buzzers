@@ -52,6 +52,11 @@ export function handleClientMessage(
         sendError(ws, "GAME_IN_PROGRESS", "cannot join after game started");
         return;
       }
+      const cooldown = room.isKickBanned(msg.payload.playerName);
+      if (cooldown > 0) {
+        sendError(ws, "KICK_COOLDOWN", `You were kicked. Wait ${Math.ceil(cooldown / 1000)}s before rejoining.`);
+        return;
+      }
       const bs = msg.payload.buzzSlot;
       if (
         bs &&
@@ -145,7 +150,8 @@ export function handleClientMessage(
     case "WAGER":
     case "NEXT_QUESTION":
     case "RESET_GAME":
-    case "TOGGLE_PAUSE": {
+    case "TOGGLE_PAUSE":
+    case "KICK_PLAYER": {
       if (!ws.data.playerId || !ws.data.roomCode) {
         sendError(ws, "NOT_IN_ROOM", "join a room first");
         console.log(`[router] ${msg.type} rejected: NOT_IN_ROOM, ws.data =`, ws.data);
@@ -207,6 +213,14 @@ export function handleClientMessage(
             ws.data.playerId = null;
             ws.data.roomCode = null;
           }
+          break;
+        }
+        case "KICK_PLAYER": {
+          const targetId = msg.payload.targetPlayerId;
+          const targetPlayer = room.state.players.find((p) => p.id === targetId);
+          room.dispatch({ type: "KICK_PLAYER", playerId, payload: msg.payload } as Action);
+          if (targetPlayer) room.recordKick(targetPlayer.name);
+          room.send(targetId, { type: "ERROR", payload: { code: "KICKED", message: "You were removed by the host" } });
           break;
         }
       }

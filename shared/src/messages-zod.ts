@@ -52,6 +52,10 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("LEAVE"),
     payload: z.object({ buzzPlayerId: z.string().min(1).max(64) }).optional(),
   }),
+  z.object({
+    type: z.literal("KICK_PLAYER"),
+    payload: z.object({ targetPlayerId: z.string().min(1).max(64) }),
+  }),
 ]);
 
 export type ValidatedClientMessage = z.infer<typeof clientMessageSchema>;
