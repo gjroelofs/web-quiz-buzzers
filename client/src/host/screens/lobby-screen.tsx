@@ -36,6 +36,21 @@ export function LobbyScreen({ state, serverInfo }: Props) {
   const [namingSlots, setNamingSlots] = useState<Set<NamingKey>>(new Set());
   const [confirmLeaveSlots, setConfirmLeaveSlots] = useState<Set<NamingKey>>(new Set());
   const [selectedPack, setSelectedPack] = useState<string | null>(null);
+  // Players needing physical re-identification after page refresh.
+  const [reclaimingIds, setReclaimingIds] = useState<Set<string>>(() => new Set());
+  // Whether we've already seeded reclaim mode this session.
+  const [reclaimSeeded, setReclaimSeeded] = useState(false);
+
+  // Seed reclaim mode: if on first render there are buzz players and ≥2 dongles,
+  // mark them all as needing re-identification.
+  useEffect(() => {
+    if (reclaimSeeded) return;
+    if (dongleCount < 2) return;
+    const buzzPlayers = state.players.filter((p) => p.buzzSlot);
+    if (buzzPlayers.length === 0) return;
+    setReclaimingIds(new Set(buzzPlayers.map((p) => p.id)));
+    setReclaimSeeded(true);
+  }, [dongleCount, state.players, reclaimSeeded]);
 
   useEffect(() => {
     if (!selectedPack && serverInfo && serverInfo.packs.length > 0) {
@@ -50,7 +65,7 @@ export function LobbyScreen({ state, serverInfo }: Props) {
       if (state.phase !== "LOBBY") return;
       const slotKey = keyOf(p.dongleId, p.controllerIndex);
 
-      // Check if this slot is already claimed by a player
+      // Check if this slot is already claimed by a player (at this physical position)
       const player = state.players.find(
         (pl) =>
           pl.buzzSlot?.dongleId === p.dongleId &&
@@ -58,6 +73,16 @@ export function LobbyScreen({ state, serverInfo }: Props) {
       );
 
       if (player) {
+        // If player is in reclaim mode and presses their (possibly remapped) slot,
+        // they're confirming identity — just clear them from reclaim.
+        if (reclaimingIds.has(player.id)) {
+          setReclaimingIds((prev) => {
+            const next = new Set(prev);
+            next.delete(player.id);
+            return next;
+          });
+          return;
+        }
         // Claimed slot: double-press to leave
         setConfirmLeaveSlots((prev) => {
           if (prev.has(slotKey)) {
@@ -86,6 +111,50 @@ export function LobbyScreen({ state, serverInfo }: Props) {
         return;
       }
 
+      // If we're in reclaim mode and there's an orphaned player who needs a slot,
+      // assign this physical slot to the next reclaiming player that matches
+      // the controllerIndex (same physical controller position).
+      if (reclaimingIds.size > 0) {
+        // Find a reclaiming player whose controllerIndex matches this press
+        const candidate = state.players.find(
+          (pl) =>
+            reclaimingIds.has(pl.id) &&
+            pl.buzzSlot?.controllerIndex === p.controllerIndex,
+        );
+        if (candidate) {
+          gameSession.send({
+            type: "RECLAIM_BUZZ_SLOT",
+            payload: {
+              playerId: candidate.id,
+              buzzSlot: { dongleId: p.dongleId, controllerIndex: p.controllerIndex },
+            },
+          });
+          setReclaimingIds((prev) => {
+            const next = new Set(prev);
+            next.delete(candidate.id);
+            return next;
+          });
+          return;
+        }
+        // No controllerIndex match — try any reclaiming player
+        const anyCandidate = state.players.find((pl) => reclaimingIds.has(pl.id));
+        if (anyCandidate) {
+          gameSession.send({
+            type: "RECLAIM_BUZZ_SLOT",
+            payload: {
+              playerId: anyCandidate.id,
+              buzzSlot: { dongleId: p.dongleId, controllerIndex: p.controllerIndex },
+            },
+          });
+          setReclaimingIds((prev) => {
+            const next = new Set(prev);
+            next.delete(anyCandidate.id);
+            return next;
+          });
+          return;
+        }
+      }
+
       // Unclaimed slot: enter naming mode
       setNamingSlots((prev) => {
         if (prev.has(slotKey)) return prev;
@@ -94,7 +163,7 @@ export function LobbyScreen({ state, serverInfo }: Props) {
         return next;
       });
     });
-  }, [state.players, state.phase]);
+  }, [state.players, state.phase, reclaimingIds]);
 
   const onSubmitName = (dongleId: number, controllerIndex: ControllerSlot, name: string) => {
     gameSession.send({
@@ -129,7 +198,7 @@ export function LobbyScreen({ state, serverInfo }: Props) {
     ? `${location.protocol}//${lanIp}${portSuffix}/play?room=${state.roomCode}`
     : `${location.origin}/play?room=${state.roomCode}`;
 
-  const canStart = state.players.length >= 1 && selectedPack !== null && namingSlots.size === 0;
+  const canStart = state.players.length >= 1 && selectedPack !== null && namingSlots.size === 0 && reclaimingIds.size === 0;
 
   return (
     <div className="min-h-screen text-cyan-100 p-6 font-body relative overflow-hidden">
@@ -168,6 +237,22 @@ export function LobbyScreen({ state, serverInfo }: Props) {
               </p>
             </motion.div>
           )}
+          {reclaimingIds.size > 0 && (
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="border-2 border-neon-pink p-4 rounded bg-pink-950/30 mb-4"
+            >
+              <p className="text-lg font-display">
+                Press <span className="text-red-400 font-bold">RED</span> to reclaim your slot:
+                {" "}
+                {state.players
+                  .filter((pl) => reclaimingIds.has(pl.id))
+                  .map((pl) => pl.name)
+                  .join(", ")}
+              </p>
+            </motion.div>
+          )}
           {manager.dongles.map((d, di) => (
             <motion.div
               key={d.dongleId}
@@ -196,6 +281,7 @@ export function LobbyScreen({ state, serverInfo }: Props) {
                       player={player}
                       isNaming={namingSlots.has(slotKey)}
                       confirmingLeave={confirmLeaveSlots.has(slotKey)}
+                      reclaiming={reclaimingIds.size > 0 && !player}
                       onSubmitName={(name) =>
                         onSubmitName(d.dongleId, ci as ControllerSlot, name)
                       }

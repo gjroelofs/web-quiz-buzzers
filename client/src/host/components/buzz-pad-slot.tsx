@@ -15,6 +15,7 @@ interface Props {
   player: Player | null;
   isNaming: boolean;
   confirmingLeave?: boolean;
+  reclaiming?: boolean;
   onSubmitName: (name: string) => void;
   onCancelName: () => void;
 }
@@ -27,6 +28,7 @@ export function BuzzPadSlot({
   player,
   isNaming,
   confirmingLeave,
+  reclaiming,
   onSubmitName,
   onCancelName,
 }: Props) {
@@ -90,8 +92,8 @@ export function BuzzPadSlot({
         </span>
       </div>
       {mode === "unclaimed" && (
-        <p className="text-xl opacity-60 relative z-10 w-full">
-          Press the big <span className="text-red-400 font-bold">RED</span> button to claim
+        <p className={`text-xl opacity-60 relative z-10 w-full ${reclaiming ? "animate-pulse" : ""}`}>
+          Press <span className="text-red-400 font-bold">RED</span> to {reclaiming ? "reclaim" : "claim"}
         </p>
       )}
       {mode === "naming" && (

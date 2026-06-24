@@ -56,6 +56,20 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("KICK_PLAYER"),
     payload: z.object({ targetPlayerId: z.string().min(1).max(64) }),
   }),
+  z.object({
+    type: z.literal("REMAP_BUZZ_SLOTS"),
+    payload: z.object({
+      // Maps old dongleId → new dongleId
+      mapping: z.record(z.string(), z.number().int().min(0).max(31)),
+    }),
+  }),
+  z.object({
+    type: z.literal("RECLAIM_BUZZ_SLOT"),
+    payload: z.object({
+      playerId: z.string().min(1).max(64),
+      buzzSlot: buzzSlotSchema,
+    }),
+  }),
 ]);
 
 export type ValidatedClientMessage = z.infer<typeof clientMessageSchema>;

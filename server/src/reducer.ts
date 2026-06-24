@@ -123,6 +123,27 @@ export function reduce(state: GameState, action: Action): GameState {
       // Handled at the router level, not in the reducer.
       return state;
 
+    case "REMAP_BUZZ_SLOTS": {
+      if (action.playerId !== state.hostId) return state;
+      const { mapping } = action.payload;
+      const players = state.players.map((p) => {
+        if (!p.buzzSlot) return p;
+        const newId = mapping[String(p.buzzSlot.dongleId)];
+        if (newId === undefined) return p;
+        return { ...p, buzzSlot: { ...p.buzzSlot, dongleId: newId } };
+      });
+      return { ...state, players };
+    }
+
+    case "RECLAIM_BUZZ_SLOT": {
+      if (action.playerId !== state.hostId) return state;
+      const { playerId: targetId, buzzSlot } = action.payload;
+      const players = state.players.map((p) =>
+        p.id === targetId ? { ...p, buzzSlot } : p,
+      );
+      return { ...state, players };
+    }
+
     default: {
       const _exhaustive: never = action;
       void _exhaustive;

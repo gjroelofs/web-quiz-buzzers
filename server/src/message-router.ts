@@ -151,7 +151,9 @@ export function handleClientMessage(
     case "NEXT_QUESTION":
     case "RESET_GAME":
     case "TOGGLE_PAUSE":
-    case "KICK_PLAYER": {
+    case "KICK_PLAYER":
+    case "REMAP_BUZZ_SLOTS":
+    case "RECLAIM_BUZZ_SLOT": {
       if (!ws.data.playerId || !ws.data.roomCode) {
         sendError(ws, "NOT_IN_ROOM", "join a room first");
         console.log(`[router] ${msg.type} rejected: NOT_IN_ROOM, ws.data =`, ws.data);
@@ -221,6 +223,14 @@ export function handleClientMessage(
           room.dispatch({ type: "KICK_PLAYER", playerId, payload: msg.payload } as Action);
           if (targetPlayer) room.recordKick(targetPlayer.name);
           room.send(targetId, { type: "ERROR", payload: { code: "KICKED", message: "You were removed by the host" } });
+          break;
+        }
+        case "REMAP_BUZZ_SLOTS": {
+          room.dispatch({ type: "REMAP_BUZZ_SLOTS", playerId, payload: msg.payload } as Action);
+          break;
+        }
+        case "RECLAIM_BUZZ_SLOT": {
+          room.dispatch({ type: "RECLAIM_BUZZ_SLOT", playerId, payload: msg.payload } as Action);
           break;
         }
       }
