@@ -136,7 +136,7 @@ export function LobbyScreen({ state, serverInfo }: Props) {
       <AnimatedBg variant="grid" />
 
       <header className="flex items-baseline gap-6">
-        <h1 className="text-5xl md:text-6xl font-display text-neon-pink tracking-widest animate-neon-flicker">
+        <h1 className="text-6xl md:text-7xl font-display text-neon-pink tracking-widest animate-neon-flicker">
           <SplitText text="BUZZ QUIZ" stagger={0.05} duration={0.7} />
         </h1>
         <motion.div
@@ -146,15 +146,15 @@ export function LobbyScreen({ state, serverInfo }: Props) {
           className="ml-auto text-right"
         >
           <p className="text-xs opacity-60 uppercase">Room</p>
-          <p className="text-3xl font-display text-neon-gold tracking-[0.4em] text-glow-gold">
+          <p className="text-5xl font-display text-neon-gold tracking-[0.4em] text-glow-gold">
             {state.roomCode}
           </p>
         </motion.div>
       </header>
 
-      <main className="mt-8 grid lg:grid-cols-[2fr_1fr] gap-6">
+      <main className="mt-8 grid lg:grid-cols-[4fr_1fr] gap-6">
         <section>
-          <h2 className="text-sm uppercase tracking-widest opacity-60 mb-2 font-display">
+          <h2 className="text-2xl uppercase tracking-widest text-neon-gold text-glow-gold-subtle font-display mb-2">
             Buzz Players ({buzzPlayers.length}/{dongleCount * CONTROLLERS_PER_DONGLE})
           </h2>
           {dongleCount === 0 && (
@@ -176,7 +176,7 @@ export function LobbyScreen({ state, serverInfo }: Props) {
               transition={{ delay: 0.1 * di }}
               className="mb-4"
             >
-              <p className="text-xs opacity-60 mb-2 font-display tracking-widest">
+              <p className="text-sm opacity-60 mb-2 font-display tracking-widest">
                 Dongle #{di + 1}
               </p>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -211,18 +211,20 @@ export function LobbyScreen({ state, serverInfo }: Props) {
             <button
               type="button"
               onClick={() => buzzManager.requestDongle()}
-              className="mt-2 px-4 py-2 text-sm font-display uppercase tracking-widest border border-neon-cyan text-neon-cyan rounded hover:bg-neon-cyan/10 transition-colors"
+              className="mt-2 px-4 py-2 text-base font-display uppercase tracking-widest border border-neon-cyan text-neon-cyan rounded hover:bg-neon-cyan/10 transition-colors"
             >
               + Connect More Buzz Controllers
             </button>
           )}
 
-          <h2 className="text-sm uppercase tracking-widest opacity-60 mt-6 mb-2 font-display">
+          <h2 className="text-2xl uppercase tracking-widest text-neon-gold text-glow-gold-subtle font-display mt-12 mb-2">
             Phone Players ({phonePlayers.length})
           </h2>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             {phonePlayers.length === 0 && (
-              <p className="opacity-60 text-sm col-span-full">— scan the QR to join —</p>
+              <div className="col-span-full">
+                <p className="mt-2 px-4 py-2 text-xl font-display uppercase tracking-widest opacity-60 border border-dashed border-cyan-700 rounded inline-block">Scan <span className="text-red-400 font-bold">QR</span> to Join</p>
+              </div>
             )}
             {phonePlayers.map((p) => (
               <PhonePlayerRow key={p.id} player={p} />
@@ -230,33 +232,34 @@ export function LobbyScreen({ state, serverInfo }: Props) {
           </div>
         </section>
 
-        <aside className="space-y-6">
+        <aside className="space-y-6 flex flex-col items-center">
           <motion.div
             initial={{ opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.6, delay: 0.3, ease: "backOut" }}
+            className="flex flex-col items-center"
           >
-            <p className="text-xs uppercase opacity-60 mb-2 tracking-widest font-display">
+            <p className="text-sm uppercase opacity-60 mb-2 tracking-widest font-display">
               Scan to join
             </p>
             <motion.div
               animate={{ boxShadow: [
                 "0 0 0 0 rgba(255,0,110,0.0)",
                 "0 0 24px 4px rgba(255,0,110,0.45)",
-                "0 0 0 0 rgba(255,0,110,0.0)",
               ] }}
-              transition={{ duration: 2.6, repeat: Infinity, ease: "easeInOut" }}
-              className="inline-block rounded"
+              transition={{ duration: 4, repeat: Infinity, repeatType: "reverse", ease: "easeInOut" }}
+              className="inline-flex rounded leading-none"
             >
               <QrCode url={joinUrl} />
             </motion.div>
-            <p className="text-xs opacity-50 mt-2 break-all">{joinUrl}</p>
+            <p className="text-sm opacity-50 mt-2 break-all">{joinUrl}</p>
           </motion.div>
 
           <motion.div
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.5, delay: 0.5 }}
+            className="w-full"
           >
             <PackPicker
               packs={serverInfo?.packs ?? []}
@@ -269,7 +272,7 @@ export function LobbyScreen({ state, serverInfo }: Props) {
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, delay: 0.7 }}
-            className="relative"
+            className="relative w-full"
           >
             {canStart && (
               <span className="absolute -inset-1 rounded animate-pulse-ring border-2 border-neon-pink pointer-events-none" />
@@ -286,7 +289,7 @@ export function LobbyScreen({ state, serverInfo }: Props) {
                 canStart
                   ? "bg-neon-pink text-black shadow-neon"
                   : "bg-gray-700 text-gray-400"
-              } font-display uppercase tracking-[0.3em] rounded text-xl overflow-hidden`}
+              } font-display uppercase tracking-[0.3em] rounded text-2xl overflow-hidden`}
             >
               <span className="relative z-10">Start Game</span>
               {canStart && <span className="scan-sweep-bar animate-scan-sweep" />}
@@ -315,9 +318,9 @@ function PhonePlayerRow({ player }: { player: Player }) {
               player.connected ? "bg-neon-green animate-pulse" : "bg-gray-500"
             }`}
           />
-          <span className="font-display text-sm tracking-wider">📱</span>
+          <span className="font-display text-lg tracking-wider">📱</span>
         </div>
-        <p className="text-lg font-display tracking-wider text-cyan-100 truncate">
+        <p className="text-2xl font-display tracking-wider text-cyan-100 truncate">
           {player.name}
         </p>
       </div>

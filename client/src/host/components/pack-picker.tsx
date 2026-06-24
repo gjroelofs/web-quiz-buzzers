@@ -17,7 +17,7 @@ export function PackPicker({ packs, selected, onChange }: Props) {
   }
   return (
     <div className="flex flex-col gap-1">
-      <label className="text-xs uppercase opacity-60">Question Pack</label>
+      <label className="text-sm uppercase opacity-60">Question Pack</label>
       <select
         className="bg-black border-2 border-cyan-700 text-cyan-100 rounded px-3 py-2 text-base font-bold"
         value={selected ?? ""}
@@ -30,7 +30,7 @@ export function PackPicker({ packs, selected, onChange }: Props) {
         ))}
       </select>
       {selected && (
-        <p className="text-xs opacity-60 mt-1">
+        <p className="text-sm opacity-60 mt-1">
           {packs.find((p) => p.id === selected)?.description ?? ""}
         </p>
       )}

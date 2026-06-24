@@ -69,7 +69,7 @@ export function BuzzPadSlot({
   return (
     <div
       ref={cardRef}
-      className={`relative border-2 rounded p-3 transition-colors duration-300 overflow-visible ${
+      className={`relative border-2 rounded p-5 transition-colors duration-300 overflow-visible ${
         mode === "claimed"
           ? "border-neon-cyan bg-cyan-950/40 shadow-neon-cyan"
           : mode === "naming"
@@ -83,14 +83,14 @@ export function BuzzPadSlot({
         size={120}
         rings={3}
       />
-      <div className="flex items-center gap-2 mb-2 relative z-10">
-        <span className={`inline-block w-3 h-3 rounded-full ${accent}`} />
-        <span className="font-display text-sm tracking-wider">
+      <div className="flex items-center gap-2 mb-3 relative z-10">
+        <span className={`inline-block w-4 h-4 rounded-full ${accent}`} />
+        <span className="font-display text-lg tracking-wider">
           Slot {controllerIndex + 1}
         </span>
       </div>
       {mode === "unclaimed" && (
-        <p className="text-xs opacity-60 relative z-10">
+        <p className="text-xl opacity-60 relative z-10 w-full">
           Press the big <span className="text-red-400 font-bold">RED</span> button to claim
         </p>
       )}
@@ -110,7 +110,7 @@ export function BuzzPadSlot({
               animate={{ y: 0, opacity: 1, scale: 1 }}
               exit={{ opacity: 0 }}
               transition={{ type: "spring", stiffness: 240, damping: 14 }}
-              className="text-lg font-display tracking-wider text-cyan-100 relative z-10 truncate"
+              className="text-2xl font-display tracking-wider text-cyan-100 relative z-10 truncate"
             >
               {player.name}
             </motion.p>

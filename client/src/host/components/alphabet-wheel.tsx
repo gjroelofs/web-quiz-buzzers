@@ -100,11 +100,11 @@ export function AlphabetWheel({ dongleId, controllerIndex, onSubmit, onCancel }:
   const next = ALPHABET[(letterIdx + 1) % ALPHABET.length];
 
   return (
-    <div className="border-2 border-neon-pink rounded p-3 text-center bg-neon-dark/60 backdrop-blur-sm">
+    <div className="border-2 border-neon-pink rounded p-5 text-center bg-neon-dark/60 backdrop-blur-sm">
       <motion.div
         animate={shake ? { x: [0, -4, 4, -3, 3, 0] } : { x: 0 }}
         transition={{ duration: 0.35 }}
-        className="font-display text-2xl min-h-[4rem] tracking-widest flex justify-center items-center gap-0.5"
+        className="font-display text-4xl min-h-[5rem] tracking-widest flex justify-center items-center gap-0.5"
       >
         {/* Already-typed characters */}
         {name.split("").map((c, i) => (
@@ -112,17 +112,17 @@ export function AlphabetWheel({ dongleId, controllerIndex, onSubmit, onCancel }:
         ))}
         {/* Vertical scroll wheel at cursor */}
         <span className="inline-flex flex-col items-center leading-none mx-0.5">
-          <span className="text-sm opacity-30">{visualize(prev)}</span>
+          <span className="text-lg opacity-30">{visualize(prev)}</span>
           <span
             ref={currentRef}
-            className="text-neon-pink text-3xl bg-neon-pink/10 px-1.5 rounded text-glow-pink"
+            className="text-neon-pink text-5xl bg-neon-pink/10 px-2 rounded text-glow-pink"
           >
             {visualize(curr)}
           </span>
-          <span className="text-sm opacity-30">{visualize(next)}</span>
+          <span className="text-lg opacity-30">{visualize(next)}</span>
         </span>
       </motion.div>
-      <div className="text-[10px] uppercase tracking-widest opacity-80 mt-2 leading-relaxed flex flex-col items-center">
+      <div className="text-sm uppercase tracking-widest opacity-80 mt-3 leading-relaxed flex flex-col items-center">
         <span className="text-red-400">R done</span>
         <span><span className="text-blue-400">B back</span> <span className="mx-1.5">·</span> <span className="text-orange-400">O next</span></span>
         <span><span className="text-green-400">G up</span> <span className="mx-1.5">·</span> <span className="text-yellow-400">Y down</span></span>
