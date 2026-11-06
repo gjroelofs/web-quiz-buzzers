@@ -1,14 +1,18 @@
 import { useEffect } from "react";
 import { motion } from "framer-motion";
-import type { GameState } from "@shared/game-state";
+import type { GameState, RoundType } from "@shared/game-state";
 import { AnimatedBg, OrbitingRays, SlamIn, SplitText, flashScreen } from "@client/anim";
 import { useScreenShake } from "@client/lib/use-screen-shake";
 
-const ROUND_TITLES: Record<number, { title: string; subtitle: string; accent: string; bg: "grid" | "rays" | "spotlight" | "danger" }> = {
-  1: { title: "Round 1", subtitle: "Classic Buzz-In", accent: "text-neon-pink", bg: "grid" },
-  2: { title: "Round 2", subtitle: "Speed Round", accent: "text-neon-cyan", bg: "spotlight" },
-  3: { title: "Round 3", subtitle: "Picture & Audio", accent: "text-neon-gold", bg: "grid" },
-  4: { title: "Final", subtitle: "Wager It All", accent: "text-neon-gold", bg: "danger" },
+// Visual treatment per round TYPE (mechanic), not per fixed round number.
+// The round's display title comes from the pack (state.rounds[].title).
+const TYPE_STYLE: Record<
+  RoundType,
+  { subtitle: string; accent: string; bg: "grid" | "rays" | "spotlight" | "danger" }
+> = {
+  buzz: { subtitle: "Buzz In", accent: "text-neon-pink", bg: "grid" },
+  speed: { subtitle: "Speed Round", accent: "text-neon-cyan", bg: "spotlight" },
+  wager: { subtitle: "Wager It All", accent: "text-neon-gold", bg: "danger" },
 };
 
 interface Props {
@@ -16,23 +20,24 @@ interface Props {
 }
 
 export function RoundIntroScreen({ state }: Props) {
-  const { title, subtitle, accent, bg } = ROUND_TITLES[state.currentRound] ?? {
-    title: "Round",
-    subtitle: "",
-    accent: "text-neon-pink",
-    bg: "grid" as const,
-  };
+  const type = state.currentRoundType;
+  const isWager = type === "wager";
+  const style = TYPE_STYLE[type] ?? TYPE_STYLE.buzz;
+  const { subtitle, accent, bg } = style;
+  // Prefer the pack's round title; fall back to "Round N" by position.
+  const title =
+    state.rounds?.[state.currentRound - 1]?.title ?? `Round ${state.currentRound}`;
   const shake = useScreenShake();
 
   useEffect(() => {
-    flashScreen(state.currentRound === 4 ? "gold" : "white", 0.7, 0.7);
+    flashScreen(isWager ? "gold" : "white", 0.7, 0.7);
     shake("hard");
-  }, [state.currentRound, shake]);
+  }, [state.currentRound, isWager, shake]);
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center text-center px-6 relative overflow-hidden">
       <AnimatedBg variant={bg} />
-      {state.currentRound === 4 && (
+      {isWager && (
         <>
           <OrbitingRays
             size={1400}
@@ -54,10 +59,10 @@ export function RoundIntroScreen({ state }: Props) {
         className="absolute left-0 right-0 top-1/2 -translate-y-1/2 h-40 bg-gradient-to-r from-transparent via-neon-pink/30 to-transparent pointer-events-none"
       />
 
-      <SlamIn flash={state.currentRound === 4 ? "gold" : "white"} animKey={state.currentRound}>
+      <SlamIn flash={isWager ? "gold" : "white"} animKey={state.currentRound}>
         <h1
           className={`text-[14vw] font-display tracking-widest leading-none ${accent} ${
-            state.currentRound === 4 ? "animate-chromatic-shake text-glow-gold" : "text-glow-pink"
+            isWager ? "animate-chromatic-shake text-glow-gold" : "text-glow-pink"
           }`}
         >
           {title.toUpperCase()}

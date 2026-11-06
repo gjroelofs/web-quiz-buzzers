@@ -124,7 +124,7 @@ export function BuzzScreen({ state, me }: Props) {
         <div className="px-4 pb-6">
           <CountdownBar
             endsAt={state.buzzWindowEndsAt}
-            totalMs={state.currentRound === 2 ? R2_WINDOW_MS : BUZZ_OPEN_IDLE_MS}
+            totalMs={state.currentRoundType === "speed" ? (state.roundTimers?.answerMs ?? R2_WINDOW_MS) : (state.roundTimers?.buzzOpenMs ?? BUZZ_OPEN_IDLE_MS)}
             paused={state.paused}
           />
         </div>

@@ -69,18 +69,18 @@ function PhaseScreen({ state, me }: { state: ReturnType<typeof useGameState> & o
     case "SCOREBOARD":
       return <PhoneScoreboardScreen state={state} />;
     case "BUZZ_OPEN":
-      // R2 (speed round) has no buzz step — players tap an answer directly.
-      // R1/R3 use the big-red BUZZ button; the buzzer then sees AnswerScreen
-      // when the phase moves to ANSWER_LOCK.
-      return state.currentRound === 2 ? (
+      // Speed round has no buzz step — players tap an answer directly.
+      // Classic/picture use the big-red BUZZ button; the buzzer then sees
+      // AnswerScreen when the phase moves to ANSWER_LOCK.
+      return state.currentRoundType === "speed" ? (
         <AnswerScreen state={state} me={me} />
       ) : (
         <BuzzScreen state={state} me={me} />
       );
     case "ANSWER_LOCK":
-      // R4 (Final): every player answers — there's no single buzzer.
-      // R1/R3: only the buzzer answers; everyone else watches.
-      if (state.currentRound === 4 || isBuzzer) {
+      // Wager (Final): every player answers — there's no single buzzer.
+      // Classic/picture: only the buzzer answers; everyone else watches.
+      if (state.currentRoundType === "wager" || isBuzzer) {
         return <AnswerScreen state={state} me={me} />;
       }
       return <WaitingScreen state={state} message="Locked. Watch the big screen." />;

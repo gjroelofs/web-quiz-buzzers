@@ -1,7 +1,4 @@
-import type { Pack, Question, RoundQuestions } from "@shared/pack-types";
-
-// Pack assignment knobs. Adjust here, not in callers.
-const FINAL_POOL_SIZE = 3;
+import type { Pack, RoundPlan } from "@shared/pack-types";
 
 export class PackRegistry {
   private packs = new Map<string, Pack>();
@@ -23,29 +20,20 @@ export class PackRegistry {
       id,
       name: p.name,
       description: p.description,
-      questionCount: p.questions.length,
+      questionCount: p.rounds.reduce((sum, r) => sum + r.questions.length, 0),
     }));
   }
 
-  // Slices a pack into round buckets. The last 3 non-media questions are
-  // always reserved for the final wager round. All media questions go to R3.
-  // Remaining non-media questions are split evenly between R1 and R2.
-  assignToRounds(id: string): RoundQuestions | null {
+  // Builds the ordered round plan for a pack. Rounds are already explicit in
+  // the pack JSON (title + type + questions), so this is a straight copy plus
+  // the optional tiebreaker. Correct indices stay intact (server-side only).
+  buildRounds(id: string): RoundPlan | null {
     const pack = this.packs.get(id);
     if (!pack) return null;
-
-    const withMedia = pack.questions.filter((q) => q.media != null);
-    const withoutMedia = pack.questions.filter((q) => q.media == null);
-
-    const final = withoutMedia.slice(-FINAL_POOL_SIZE);
-    const nonFinal = withoutMedia.slice(0, -FINAL_POOL_SIZE || undefined);
-
-    const r3 = withMedia;
-    const half = Math.ceil(nonFinal.length / 2);
-    const r1 = nonFinal.slice(0, half);
-    const r2 = nonFinal.slice(half);
-
-    return { r1, r2, r3, final, tiebreaker: pack.tiebreaker };
+    return {
+      rounds: pack.rounds.map((r) => ({ ...r, questions: [...r.questions] })),
+      tiebreaker: pack.tiebreaker,
+    };
   }
 }
 

@@ -28,9 +28,9 @@ interface Props {
 export function BuzzInScreen({ state }: Props) {
   const q = state.currentQuestion;
   if (!q) return null;
-  const isSpeed = state.currentRound === 2;
+  const isSpeed = state.currentRoundType === "speed";
   const isSteal = state.lockedOutPlayerIds.length > 0;
-  const totalMs = isSpeed ? R2_WINDOW_MS : BUZZ_OPEN_IDLE_MS;
+  const totalMs = isSpeed ? (state.roundTimers?.answerMs ?? R2_WINDOW_MS) : (state.roundTimers?.buzzOpenMs ?? BUZZ_OPEN_IDLE_MS);
   const animKey = `${state.currentRound}-${state.questionIndex}`;
 
   return (
@@ -56,37 +56,65 @@ export function BuzzInScreen({ state }: Props) {
         </motion.span>
       </div>
 
-      {/* Question + media: centered vertical block. */}
-      <div className="flex-1 flex flex-col items-center text-center min-h-0 pt-6">
-        <motion.h1
-          initial={{ y: 24, opacity: 0, scale: 0.94 }}
-          animate={{ y: 0, opacity: 1, scale: 1 }}
-          transition={{ duration: 0.5, ease: "easeOut" }}
-          className="text-5xl md:text-7xl font-display max-w-5xl mx-auto leading-tight text-glow-cyan"
-        >
-          <SplitText
-            text={q.text}
-            mode="words"
-            stagger={0.06}
-            duration={0.55}
-            ease="back.out(1.6)"
-            animKey={animKey}
-            from={SPLIT_TEXT_FROM}
-          />
-        </motion.h1>
-        {q.media && (
+      {/* Question + media.
+          - With media: horizontal split — photo left (bounded to 45vw so a
+            landscape image can't crowd out the text), question right in a
+            smaller font. A portrait photo stays height-bound and narrow,
+            leaving the question plenty of room.
+          - Without media: centered full-width question (original layout). */}
+      {q.media ? (
+        <div className="flex items-center justify-center gap-8 min-h-0 max-h-[45vh] pt-6 w-full">
           <motion.div
             initial={{ scale: 0.85, opacity: 0, rotate: -2 }}
             animate={{ scale: 1, opacity: 1, rotate: 0 }}
             transition={{ duration: 0.55, delay: 0.25, ease: "backOut" }}
-            className="flex-1 flex items-center justify-center"
+            className="h-full max-h-full flex items-center justify-center shrink-0 max-w-[45vw]"
           >
             <MediaPlayer media={q.media} packId={state.packId} />
           </motion.div>
-        )}
-      </div>
+          <motion.h1
+            initial={{ y: 24, opacity: 0, scale: 0.94 }}
+            animate={{ y: 0, opacity: 1, scale: 1 }}
+            transition={{ duration: 0.5, ease: "easeOut" }}
+            className="flex-1 text-3xl md:text-5xl font-display leading-tight text-glow-cyan text-left"
+          >
+            <SplitText
+              text={q.text}
+              mode="words"
+              stagger={0.06}
+              duration={0.55}
+              ease="back.out(1.6)"
+              animKey={animKey}
+              from={SPLIT_TEXT_FROM}
+            />
+          </motion.h1>
+        </div>
+      ) : (
+        <div className="flex-1 flex flex-col items-center text-center min-h-0 pt-6">
+          <motion.h1
+            initial={{ y: 24, opacity: 0, scale: 0.94 }}
+            animate={{ y: 0, opacity: 1, scale: 1 }}
+            transition={{ duration: 0.5, ease: "easeOut" }}
+            className="text-5xl md:text-7xl font-display max-w-5xl mx-auto leading-tight text-glow-cyan"
+          >
+            <SplitText
+              text={q.text}
+              mode="words"
+              stagger={0.06}
+              duration={0.55}
+              ease="back.out(1.6)"
+              animKey={animKey}
+              from={SPLIT_TEXT_FROM}
+            />
+          </motion.h1>
+        </div>
+      )}
 
-      {/* Answers anchored under the question. */}
+      {/* Flexible spacer: pushes the answers (and countdown) to the bottom,
+          filling any slack below the capped media/question band. */}
+      <div className="flex-1 min-h-0" />
+
+      {/* Answers anchored to the bottom. */}
       <div className="grid grid-cols-2 gap-4">
         {q.answers.map((a, i) => {
           const isWrong = state.wrongAnswers?.includes(i) ?? false;

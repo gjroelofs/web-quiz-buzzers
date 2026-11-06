@@ -46,6 +46,14 @@ export function RevealScreen({ state }: Props) {
 
   if (!q || !reveal) return null;
   const correctIdx = reveal.correctIndex;
+  // Every answer that was picked and turned out wrong (original buzz + any
+  // failed steals). Marked red so the reveal shows what was guessed, not just
+  // the correct answer. Excludes the correct index defensively.
+  const wrongPicks = new Set((state.wrongAnswers ?? []).filter((i) => i !== correctIdx));
+  // Was the correct answer actually reached? If someone scored, celebrate it
+  // (green/gold). If nobody got it, still reveal it but in neutral gray so the
+  // success colors aren't shown for a question everyone missed.
+  const correctHit = someoneScored;
 
   return (
     <div className="min-h-screen text-cyan-100 px-8 py-6 flex flex-col relative overflow-hidden">
@@ -57,30 +65,39 @@ export function RevealScreen({ state }: Props) {
       <div className="mt-8 grid grid-cols-2 gap-4">
         {q.answers.map((a, i) => {
           const isCorrect = i === correctIdx;
+          const isWrongPick = wrongPicks.has(i);
+          // Firm, solid border color per state (no soft glow):
+          //   selected-correct -> neon green (#7CFC00, same as score updates)
+          //   wrong pick        -> solid red
+          //   unselected-correct (nobody got it) -> neutral gray
+          const border =
+            isCorrect && correctHit
+              ? "border-4 border-neon-green"
+              : isWrongPick
+                ? "border-4 border-red-600"
+                : isCorrect
+                  ? "border-4 border-slate-400"
+                  : "border-4 border-transparent";
           return (
             <motion.div
               key={i}
               animate={
                 isCorrect
-                  ? {
-                      scale: [1, 1.18, 1.08],
-                      boxShadow: [
-                        "0 0 0 rgba(255,0,110,0)",
-                        "0 0 80px rgba(255,0,110,0.95)",
-                        "0 0 40px rgba(255,0,110,0.7)",
-                      ],
-                      rotate: [0, -1.2, 0.8, 0],
-                    }
-                  : { opacity: 0.22, scale: 0.94, filter: "saturate(0.3) blur(1px)" }
+                  ? correctHit
+                    ? { scale: [1, 1.14, 1.06], rotate: [0, -1.2, 0.8, 0] }
+                    : { scale: [1, 1.06, 1.02] }
+                  : isWrongPick
+                    ? { scale: [1, 1.04, 1] }
+                    : { opacity: 0.22, scale: 0.94, filter: "saturate(0.3) blur(1px)" }
               }
               transition={
                 isCorrect
                   ? { duration: 0.9, ease: "easeOut" }
                   : { duration: 0.5, delay: 0.15 }
               }
-              className={`${COLORS[i]} relative rounded-lg p-5 flex items-center gap-4 text-2xl font-display overflow-hidden`}
+              className={`${COLORS[i]} ${border} relative rounded-lg p-5 flex items-center gap-4 text-2xl font-display overflow-hidden`}
             >
-              {isCorrect && <Shockwave active color="#ffd700" size={300} rings={3} />}
+              {isCorrect && correctHit && <Shockwave active color="#7CFC00" size={300} rings={3} />}
               <span className="text-5xl opacity-70 font-black">
                 {String.fromCharCode(65 + i)}
               </span>
@@ -90,10 +107,17 @@ export function RevealScreen({ state }: Props) {
                   initial={{ scale: 0, rotate: -180 }}
                   animate={{ scale: 1, rotate: 0 }}
                   transition={{ duration: 0.6, ease: "backOut", delay: 0.3 }}
-                  className="ml-auto text-5xl text-glow-gold relative z-10"
+                  className={`ml-auto text-5xl font-black relative z-10 ${
+                    correctHit ? "text-neon-green" : "text-slate-300"
+                  }`}
                 >
                   ✓
                 </motion.span>
+              )}
+              {isWrongPick && (
+                <span className="ml-auto text-6xl font-black text-red-500 relative z-10">
+                  ✗
+                </span>
               )}
             </motion.div>
           );

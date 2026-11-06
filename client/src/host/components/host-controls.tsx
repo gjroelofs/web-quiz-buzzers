@@ -132,9 +132,9 @@ export function HostControls({ state }: Props) {
 function nextLabel(state: GameState): string | null {
   switch (state.phase) {
     case "ROUND_INTRO":
-      return state.currentRound === 2
+      return state.currentRoundType === "speed"
         ? "Start Speed Round"
-        : state.currentRound === 4
+        : state.currentRoundType === "wager"
         ? "Begin Final"
         : "Show Question";
     case "BUZZ_OPEN":
@@ -145,8 +145,10 @@ function nextLabel(state: GameState): string | null {
       return "Skip Question";
     case "REVEAL":
       return "Continue";
-    case "SCOREBOARD":
-      return state.currentRound === 3 ? "Final Round!" : "Next Round";
+    case "SCOREBOARD": {
+      const nextType = state.rounds?.[state.currentRound]?.type;
+      return nextType === "wager" ? "Final Round!" : "Next Round";
+    }
     case "TIEBREAKER_SCOREBOARD":
       return "Skip";
     case "TIEBREAKER_ANNOUNCE":

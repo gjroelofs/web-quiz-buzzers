@@ -30,7 +30,7 @@ const FINAL_ACCENT_RING = [
 ];
 
 export function AnswerLockScreen({ state }: Props) {
-  const isFinal = state.currentRound === 4;
+  const isFinal = state.currentRoundType === "wager";
   if (isFinal) return <FinalAnswerLock state={state} />;
 
   const buzzer = state.players.find((p) => p.id === state.buzzedPlayerId);
@@ -56,7 +56,7 @@ export function AnswerLockScreen({ state }: Props) {
     );
   }
   const isSteal = state.lockedOutPlayerIds.length > 0;
-  const totalMs = isSteal ? STEAL_ANSWER_WINDOW_MS : BUZZ_ANSWER_WINDOW_MS;
+  const totalMs = isSteal ? (state.roundTimers?.stealMs ?? STEAL_ANSWER_WINDOW_MS) : (state.roundTimers?.answerMs ?? BUZZ_ANSWER_WINDOW_MS);
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center text-center px-6 relative overflow-hidden">
@@ -192,7 +192,7 @@ function FinalAnswerLock({ state }: { state: GameState }) {
 
       {state.buzzWindowEndsAt && (
         <div className="mt-3 px-12">
-          <CountdownBar endsAt={state.buzzWindowEndsAt} totalMs={FINAL_ANSWER_WINDOW_MS} paused={state.paused} />
+          <CountdownBar endsAt={state.buzzWindowEndsAt} totalMs={state.roundTimers?.answerMs ?? FINAL_ANSWER_WINDOW_MS} paused={state.paused} />
         </div>
       )}
     </div>

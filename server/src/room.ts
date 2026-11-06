@@ -1,7 +1,7 @@
 import type { ServerWebSocket } from "bun";
 import type { ServerMessage } from "@shared/messages";
-import type { GameState } from "@shared/game-state";
-import type { RoundQuestions } from "@shared/pack-types";
+import type { GameState, RoundMeta } from "@shared/game-state";
+import type { RoundPlan } from "@shared/pack-types";
 import { reduce, initialState, type Action } from "./reducer";
 import type { SocketData } from "./socket-data";
 import { packRegistry } from "./pack-registry";
@@ -10,7 +10,6 @@ import { projectStateForBroadcast } from "./state-projection";
 import { ROUND_INTRO_AUTO_ADVANCE_MS, REVEAL_AUTO_ADVANCE_MS, SCOREBOARD_AUTO_ADVANCE_MS } from "@shared/scoring";
 import {
   advanceFromIntroOrReveal,
-  enterFinalWager,
   handleAnswer,
   handleBuzz,
   handleTimerExpired,
@@ -27,9 +26,9 @@ export type StartGameError = "NOT_HOST" | "BAD_PHASE" | "PACK_NOT_FOUND";
 
 export class Room {
   state: GameState;
-  // Round questions are server-side ONLY (they include the `correct` index).
+  // Round plan is server-side ONLY (it includes the `correct` index).
   // Public state holds at most a single QuestionPublic projection at a time.
-  roundQuestions: RoundQuestions | null = null;
+  roundPlan: RoundPlan | null = null;
   private sockets = new Map<string, ServerWebSocket<SocketData>>();
   private disconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private kickedUntil = new Map<string, number>(); // playerName → timestamp
@@ -56,14 +55,23 @@ export class Room {
   startGame(packId: string, requesterId: string): StartGameError | null {
     if (requesterId !== this.state.hostId) return "NOT_HOST";
     if (this.state.phase !== "LOBBY") return "BAD_PHASE";
-    const rounds = packRegistry.assignToRounds(packId);
-    if (!rounds) return "PACK_NOT_FOUND";
-    this.roundQuestions = rounds;
+    const plan = packRegistry.buildRounds(packId);
+    if (!plan || plan.rounds.length === 0) return "PACK_NOT_FOUND";
+    this.roundPlan = plan;
+    const roundsMeta: RoundMeta[] = plan.rounds.map((r) => ({ title: r.title, type: r.type }));
     this.dispatch({
       type: "START_GAME",
       playerId: requesterId,
       payload: { packId },
     });
+    // Seed round metadata + the first round's type into state (the reducer
+    // only knows the packId, not the pack's round plan).
+    this.state = {
+      ...this.state,
+      rounds: roundsMeta,
+      currentRound: 1,
+      currentRoundType: roundsMeta[0].type,
+    };
     // Auto-advance from ROUND_INTRO to first question.
     this.timers.schedule("AUTO_ADVANCE", ROUND_INTRO_AUTO_ADVANCE_MS, () =>
       this.fireTimer("AUTO_ADVANCE"),
@@ -75,19 +83,19 @@ export class Room {
 
   // Player action: BUZZ. Goes through round engine.
   handleBuzz(playerId: string): void {
-    if (!this.roundQuestions) return;
+    if (!this.roundPlan) return;
     this.applyEngine(handleBuzz(this.state, playerId));
   }
 
   // Player action: ANSWER.
   handleAnswer(playerId: string, choice: 0 | 1 | 2 | 3): void {
-    if (!this.roundQuestions) return;
-    this.applyEngine(handleAnswer(this.state, this.roundQuestions, playerId, choice));
+    if (!this.roundPlan) return;
+    this.applyEngine(handleAnswer(this.state, this.roundPlan, playerId, choice));
   }
 
   // Player action: WAGER.
   handleWager(playerId: string, amount: number): void {
-    if (!this.roundQuestions) return;
+    if (!this.roundPlan) return;
     this.applyEngine(handleWager(this.state, playerId, amount));
   }
 
@@ -96,13 +104,14 @@ export class Room {
   handleResetGame(playerId: string): void {
     if (playerId !== this.state.hostId) return;
     this.timers.clearAll();
-    this.roundQuestions = null;
+    this.roundPlan = null;
     this.state = {
       roomCode: this.state.roomCode,
       hostId: this.state.hostId,
       phase: "LOBBY",
       players: this.state.players.map((p) => ({ ...p, score: 0 })),
       currentRound: 1,
+      currentRoundType: "buzz",
       questionIndex: 0,
       lockedOutPlayerIds: [],
     };
@@ -114,7 +123,7 @@ export class Room {
     if (playerId !== this.state.hostId) return;
     if (this.state.paused) {
       // Resume: restore game timer if one was paused.
-      if (this.pausedGameTimer && this.roundQuestions) {
+      if (this.pausedGameTimer && this.roundPlan) {
         const { event, remainingMs } = this.pausedGameTimer;
         this.pausedGameTimer = null;
         this.timers.schedule(event, remainingMs, () => this.fireTimer(event));
@@ -128,7 +137,7 @@ export class Room {
       if (phase === "ROUND_INTRO") delayMs = ROUND_INTRO_AUTO_ADVANCE_MS;
       else if (phase === "REVEAL") delayMs = REVEAL_AUTO_ADVANCE_MS;
       else if (phase === "SCOREBOARD") delayMs = SCOREBOARD_AUTO_ADVANCE_MS;
-      if (delayMs && this.roundQuestions) {
+      if (delayMs && this.roundPlan) {
         this.timers.schedule("AUTO_ADVANCE", delayMs, () => this.fireTimer("AUTO_ADVANCE"));
         this.state = { ...this.state, autoAdvanceAt: Date.now() + delayMs };
       }
@@ -149,39 +158,31 @@ export class Room {
   }
 
   private activeGameTimerEvent(): TimerEvent | null {
-    const { phase, currentRound } = this.state;
-    if (phase === "BUZZ_OPEN" && (currentRound === 1 || currentRound === 3)) return "BUZZ_OPEN_IDLE";
-    if (phase === "BUZZ_OPEN" && currentRound === 2) return "R2_WINDOW";
-    if (phase === "ANSWER_LOCK" && (currentRound === 1 || currentRound === 3)) {
+    const { phase, currentRoundType } = this.state;
+    const classic = currentRoundType === "buzz";
+    if (phase === "BUZZ_OPEN" && classic) return "BUZZ_OPEN_IDLE";
+    if (phase === "BUZZ_OPEN" && currentRoundType === "speed") return "R2_WINDOW";
+    if (phase === "ANSWER_LOCK" && classic) {
       return this.state.lockedOutPlayerIds.length > 0 ? "STEAL_ANSWER_WINDOW" : "BUZZ_ANSWER_WINDOW";
     }
-    if (phase === "ANSWER_LOCK" && currentRound === 4) return "FINAL_ANSWER_WINDOW";
+    if (phase === "ANSWER_LOCK" && currentRoundType === "wager") return "FINAL_ANSWER_WINDOW";
     if (phase === "FINAL_WAGER") return "FINAL_WAGER_WINDOW";
     return null;
   }
 
-  // Host action: NEXT_QUESTION (advances ROUND_INTRO/QUESTION_REVEAL/REVEAL/SCOREBOARD/BUZZ_OPEN).
-  // Also auto-promotes round 3 → round 4 (final) when SCOREBOARD advances.
+  // Host action: NEXT_QUESTION (advances ROUND_INTRO/REVEAL/SCOREBOARD/BUZZ_OPEN).
+  // Round transitions (including entering a wager round) are handled generically
+  // by the engine off the round plan + round types.
   handleNextQuestion(playerId: string): void {
     if (playerId !== this.state.hostId) {
       console.log(`[room] handleNextQuestion rejected: playerId=${playerId} !== hostId=${this.state.hostId}`);
       return;
     }
-    if (!this.roundQuestions) {
-      console.log("[room] handleNextQuestion rejected: no roundQuestions");
+    if (!this.roundPlan) {
+      console.log("[room] handleNextQuestion rejected: no roundPlan");
       return;
     }
-    // Special case: SCOREBOARD after round 3 → enter FINAL_WAGER directly (if final has questions).
-    if (this.state.phase === "SCOREBOARD" && this.state.currentRound === 3) {
-      if (this.roundQuestions.final.length > 0) {
-        this.applyEngine(enterFinalWager(this.state, this.roundQuestions));
-        return;
-      }
-      // No final questions — go to WINNER.
-      this.applyEngine({ state: { ...this.state, phase: "WINNER" }, clear: ["AUTO_ADVANCE"] });
-      return;
-    }
-    this.applyEngine(advanceFromIntroOrReveal(this.state, this.roundQuestions));
+    this.applyEngine(advanceFromIntroOrReveal(this.state, this.roundPlan));
   }
 
   attachSocket(playerId: string, ws: ServerWebSocket<SocketData>): void {
@@ -313,7 +314,7 @@ export class Room {
   }
 
   private fireTimer(event: TimerEvent): void {
-    if (!this.roundQuestions) return;
-    this.applyEngine(handleTimerExpired(this.state, this.roundQuestions, event));
+    if (!this.roundPlan) return;
+    this.applyEngine(handleTimerExpired(this.state, this.roundPlan, event));
   }
 }

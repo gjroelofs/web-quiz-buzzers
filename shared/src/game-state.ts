@@ -22,7 +22,19 @@ export type GamePhase =
 
 export type DeviceType = "phone" | "buzz";
 
-export type RoundIndex = 1 | 2 | 3 | 4; // 4 = final
+// Round mechanic/scoring selector. Must match RoundType in pack-types.ts.
+// The engine + client branch on this, never on the round's numeric position.
+export type RoundType = "buzz" | "speed" | "wager";
+
+// 1-based ordered position of the current round within the pack's round list.
+export type RoundIndex = number;
+
+// Presentational metadata about a round, broadcast to clients so they can
+// render titles and pick mechanic-specific UI off the type.
+export interface RoundMeta {
+  title: string;
+  type: RoundType;
+}
 
 export interface BuzzSlot {
   dongleId: number;
@@ -67,7 +79,20 @@ export interface GameState {
   phase: GamePhase;
   players: Player[];
   packId?: string;
-  currentRound: RoundIndex;
+  // Ordered round metadata for the loaded pack (titles + types). Set at
+  // START_GAME, used by client screens for labels and mechanic-specific UI.
+  rounds?: RoundMeta[];
+  currentRound: RoundIndex; // 1-based position into `rounds`
+  currentRoundType: RoundType;
+  // Resolved per-round timer windows (ms) for the current round, after
+  // applying the pack's overrides + defaults. Drive both server timers and
+  // the client countdown bars. Which ones matter depends on the round type.
+  roundTimers?: {
+    buzzOpenMs: number;
+    answerMs: number;
+    stealMs: number;
+    wagerMs: number;
+  };
   questionIndex: number;
   currentQuestion?: QuestionPublic;
   buzzedPlayerId?: string;

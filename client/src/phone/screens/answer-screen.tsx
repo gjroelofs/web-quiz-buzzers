@@ -106,10 +106,10 @@ export function AnswerScreen({ state }: Props) {
           <CountdownBar
             endsAt={state.buzzWindowEndsAt}
             totalMs={
-              state.currentRound === 4 ? FINAL_ANSWER_WINDOW_MS
-              : state.currentRound === 2 ? R2_WINDOW_MS
-              : state.lockedOutPlayerIds.length > 0 ? STEAL_ANSWER_WINDOW_MS
-              : BUZZ_ANSWER_WINDOW_MS
+              state.currentRoundType === "wager" ? (state.roundTimers?.answerMs ?? FINAL_ANSWER_WINDOW_MS)
+              : state.currentRoundType === "speed" ? (state.roundTimers?.answerMs ?? R2_WINDOW_MS)
+              : state.lockedOutPlayerIds.length > 0 ? (state.roundTimers?.stealMs ?? STEAL_ANSWER_WINDOW_MS)
+              : (state.roundTimers?.answerMs ?? BUZZ_ANSWER_WINDOW_MS)
             }
             paused={state.paused}
           />

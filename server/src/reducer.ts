@@ -13,6 +13,7 @@ export function initialState(roomCode: string, hostId: string): GameState {
     phase: "LOBBY",
     players: [],
     currentRound: 1,
+    currentRoundType: "buzz",
     questionIndex: 0,
     lockedOutPlayerIds: [],
   };

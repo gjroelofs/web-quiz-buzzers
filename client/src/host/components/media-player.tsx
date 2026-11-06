@@ -30,7 +30,7 @@ export function MediaPlayer({ media, packId }: Props) {
       <img
         src={url}
         alt=""
-        className="max-h-72 max-w-full mx-auto rounded"
+        className="max-h-full max-w-full w-auto h-auto object-contain rounded"
         onError={(e) => ((e.target as HTMLImageElement).style.display = "none")}
       />
     );

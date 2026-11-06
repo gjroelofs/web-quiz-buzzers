@@ -145,11 +145,11 @@ function BuzzGameInputs() {
     );
     if (!me) return;
 
-    // BUZZ button (red) during BUZZ_OPEN of R1/R3 → BUZZ message.
+    // BUZZ button (red) during BUZZ_OPEN of a buzz round → BUZZ.
     if (
       p.buttonIndex === 0 &&
       state.phase === "BUZZ_OPEN" &&
-      (state.currentRound === 1 || state.currentRound === 3)
+      state.currentRoundType === "buzz"
     ) {
       // Prevent sending multiple BUZZes in the same buzz window (race between
       // HID report and server STATE_UPDATE round-trip).
@@ -170,19 +170,19 @@ function BuzzGameInputs() {
     if (choice === undefined) return;
     if (state.currentQuestion && choice >= state.currentQuestion.answers.length) return;
     const isFinalAnswer =
-      state.phase === "ANSWER_LOCK" && state.currentRound === 4;
+      state.phase === "ANSWER_LOCK" && state.currentRoundType === "wager";
     const isBuzzerAnswer =
       state.phase === "ANSWER_LOCK" &&
-      (state.currentRound === 1 || state.currentRound === 3) &&
+      state.currentRoundType === "buzz" &&
       state.buzzedPlayerId === me.id;
     const isSpeedAnswer =
-      state.phase === "BUZZ_OPEN" && state.currentRound === 2;
+      state.phase === "BUZZ_OPEN" && state.currentRoundType === "speed";
     if (isFinalAnswer || isBuzzerAnswer || isSpeedAnswer) {
       // Don't allow selecting an already-eliminated answer
       if (state.wrongAnswers?.includes(choice)) return;
       // In final round, require at least 2s after question appears to prevent accidental answers
       if (isFinalAnswer && state.buzzWindowEndsAt) {
-        const elapsed = Date.now() - (state.buzzWindowEndsAt - FINAL_ANSWER_WINDOW_MS);
+        const elapsed = Date.now() - (state.buzzWindowEndsAt - (state.roundTimers?.answerMs ?? FINAL_ANSWER_WINDOW_MS));
         if (elapsed < 2000) return;
       }
       gameSession.send({ type: "ANSWER", payload: { choice, buzzPlayerId: me.id } });
@@ -232,8 +232,8 @@ function BuzzLedController() {
       }
     };
 
-    // BUZZ_OPEN R1/R3: pulse if no one buzzed yet, solid on buzzed player only
-    if (state.phase === "BUZZ_OPEN" && (state.currentRound === 1 || state.currentRound === 3)) {
+    // BUZZ_OPEN buzz round: pulse if no one buzzed yet, solid on buzzed player only
+    if (state.phase === "BUZZ_OPEN" && state.currentRoundType === "buzz") {
       if (state.buzzedPlayerId) {
         setOnly(state.buzzedPlayerId);
         return;
@@ -255,21 +255,21 @@ function BuzzLedController() {
       return () => { clearInterval(interval); setAll(false); };
     }
 
-    // BUZZ_OPEN R2 (speed): all on
-    if (state.phase === "BUZZ_OPEN" && state.currentRound === 2) {
+    // BUZZ_OPEN speed: all on
+    if (state.phase === "BUZZ_OPEN" && state.currentRoundType === "speed") {
       setAll(true);
       return () => { setAll(false); };
     }
 
-    // ANSWER_LOCK R1/R3: only buzzed player on
-    if (state.phase === "ANSWER_LOCK" && (state.currentRound === 1 || state.currentRound === 3)) {
+    // ANSWER_LOCK buzz round: only buzzed player on
+    if (state.phase === "ANSWER_LOCK" && state.currentRoundType === "buzz") {
       if (state.buzzedPlayerId) setOnly(state.buzzedPlayerId);
       else setAll(false);
       return () => { setAll(false); };
     }
 
-    // ANSWER_LOCK R4 (final): all on
-    if (state.phase === "ANSWER_LOCK" && state.currentRound === 4) {
+    // ANSWER_LOCK wager (final): all on
+    if (state.phase === "ANSWER_LOCK" && state.currentRoundType === "wager") {
       setAll(true);
       return () => { setAll(false); };
     }
@@ -286,7 +286,7 @@ function BuzzLedController() {
 
     // Everything else: off
     setAll(false);
-  }, [state?.phase, state?.buzzedPlayerId, state?.currentRound, state?.wagers, state?.lockedOutPlayerIds]);
+  }, [state?.phase, state?.buzzedPlayerId, state?.currentRoundType, state?.wagers, state?.lockedOutPlayerIds]);
 
   return null;
 }

@@ -123,11 +123,37 @@ export function LobbyScreen({ state, serverInfo }: Props) {
 
   const phonePlayers = state.players.filter((p) => p.deviceType === "phone");
   const buzzPlayers = state.players.filter((p) => p.deviceType === "buzz");
-  const lanIp = serverInfo?.lanIps[0];
+
+  // Host selection for the join URL / QR code. The server may report several
+  // LAN IPs (real NIC + virtual adapters like VirtualBox/WSL/Docker), so let
+  // the host pick which one phones should use, with a manual override.
   const portSuffix = location.port ? `:${location.port}` : "";
-  const joinUrl = lanIp
-    ? `${location.protocol}//${lanIp}${portSuffix}/play?room=${state.roomCode}`
-    : `${location.origin}/play?room=${state.roomCode}`;
+  const detectedHosts = serverInfo?.lanIps ?? [];
+  // Options: each detected IP, plus the page's own hostname as a fallback.
+  const hostOptions = Array.from(
+    new Set([...detectedHosts, location.hostname].filter(Boolean)),
+  );
+  const [selectedHost, setSelectedHost] = useState<string | null>(null);
+  const [manualMode, setManualMode] = useState(false);
+  const [manualHost, setManualHost] = useState("");
+
+  // Default the selection to the first detected LAN IP once server info loads.
+  useEffect(() => {
+    if (selectedHost === null && !manualMode && hostOptions.length > 0) {
+      setSelectedHost(hostOptions[0]);
+    }
+  }, [hostOptions, selectedHost, manualMode]);
+
+  // The chosen host may already include a :port (manual entry); if so, don't
+  // append the page port again.
+  const effectiveHost = manualMode ? manualHost.trim() : selectedHost ?? location.host;
+  const hostHasPort = /:\d+$/.test(effectiveHost);
+  const hostWithPort = effectiveHost
+    ? hostHasPort
+      ? effectiveHost
+      : `${effectiveHost}${portSuffix}`
+    : location.host;
+  const joinUrl = `${location.protocol}//${hostWithPort}/play?room=${state.roomCode}`;
 
   const canStart = state.players.length >= 1 && selectedPack !== null && namingSlots.size === 0;
 
@@ -253,6 +279,45 @@ export function LobbyScreen({ state, serverInfo }: Props) {
               <QrCode url={joinUrl} />
             </motion.div>
             <p className="text-sm opacity-50 mt-2 break-all">{joinUrl}</p>
+
+            {/* Host selector: pick which detected LAN IP phones should use,
+                or enter one manually. */}
+            <div className="mt-3 w-full max-w-[260px] space-y-2">
+              <label className="block text-[10px] uppercase tracking-widest opacity-50 font-display">
+                Host address
+              </label>
+              <select
+                value={manualMode ? "__manual__" : selectedHost ?? ""}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v === "__manual__") {
+                    setManualMode(true);
+                    if (!manualHost) setManualHost(selectedHost ?? "");
+                  } else {
+                    setManualMode(false);
+                    setSelectedHost(v);
+                  }
+                }}
+                className="w-full px-2 py-1.5 bg-neon-dark/60 border border-cyan-700 rounded text-cyan-100 text-sm font-mono focus:outline-none focus:border-neon-cyan"
+              >
+                {hostOptions.map((h) => (
+                  <option key={h} value={h}>
+                    {h}
+                  </option>
+                ))}
+                <option value="__manual__">Manual…</option>
+              </select>
+              {manualMode && (
+                <input
+                  type="text"
+                  value={manualHost}
+                  onChange={(e) => setManualHost(e.target.value)}
+                  placeholder="192.168.1.42 or host:port"
+                  autoFocus
+                  className="w-full px-2 py-1.5 bg-neon-dark/60 border border-neon-pink rounded text-cyan-100 text-sm font-mono focus:outline-none focus:border-neon-pink"
+                />
+              )}
+            </div>
           </motion.div>
 
           <motion.div

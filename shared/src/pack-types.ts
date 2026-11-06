@@ -32,22 +32,47 @@ export const QuestionSchema = z.object({
   path: ["correct"],
 });
 
+// A round's "type" selects its mechanic + scoring. The round's ordered
+// position in the pack is purely presentational (round numbering/labels).
+//   - buzz  : first-to-buzz, steal on wrong. Baseline 100. Questions may
+//             carry media (image/audio) or be text-only.
+//   - speed : everyone answers in a window, faster correct = more.
+//   - wager : each player bets a fraction of their score, then answers.
+export const RoundTypeSchema = z.enum(["buzz", "speed", "wager"]);
+
+export const PackRoundSchema = z.object({
+  title: z.string().min(1).max(80),
+  type: RoundTypeSchema,
+  // Optional per-round timer overrides (seconds), clamped to 1..60 at
+  // use-site. Which fields apply depends on `type`:
+  //   classic/picture : buzzOpenSeconds (time to buzz), answerSeconds
+  //                     (answer after buzz), stealSeconds (steal window)
+  //   speed           : answerSeconds (the answer window)
+  //   wager           : wagerSeconds (time to bet), answerSeconds (answer)
+  // Unrelated fields are accepted but ignored for a given type.
+  answerSeconds: z.number().int().min(1).max(60).optional(),
+  buzzOpenSeconds: z.number().int().min(1).max(60).optional(),
+  stealSeconds: z.number().int().min(1).max(60).optional(),
+  wagerSeconds: z.number().int().min(1).max(60).optional(),
+  questions: z.array(QuestionSchema).min(1).max(500),
+});
+
 export const PackSchema = z.object({
   name: z.string().min(1).max(80),
   description: z.string().min(1).max(400),
-  questions: z.array(QuestionSchema).min(1).max(500),
+  rounds: z.array(PackRoundSchema).min(1).max(20),
   tiebreaker: QuestionSchema.optional(),
 });
 
 export type Question = z.infer<typeof QuestionSchema>;
 export type Pack = z.infer<typeof PackSchema>;
 export type Media = z.infer<typeof MediaSchema>;
+export type RoundType = z.infer<typeof RoundTypeSchema>;
+export type PackRound = z.infer<typeof PackRoundSchema>;
 
-// Round bucketing produced by pack-registry.assignToRounds().
-export interface RoundQuestions {
-  r1: Question[]; // classic buzz
-  r2: Question[]; // speed
-  r3: Question[]; // picture/audio (prefers media-bearing)
-  final: Question[]; // wager pool
-  tiebreaker?: Question; // optional speed-style tiebreaker
+// Server-side round plan produced by pack-registry.buildRounds(). An ordered
+// list of rounds (with correct indices intact) plus an optional tiebreaker.
+export interface RoundPlan {
+  rounds: PackRound[];
+  tiebreaker?: Question;
 }

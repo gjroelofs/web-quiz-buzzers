@@ -2,25 +2,31 @@
 // actions (BUZZ, ANSWER, WAGER, NEXT_QUESTION) and timer events.
 //
 // Each function takes the current GameState + room-private context (the
-// pack's RoundQuestions) and returns either:
+// pack's RoundPlan) and returns either:
 //   - { state, schedule?: { name, delayMs }, clear?: string[] }
 // The Room is responsible for actually scheduling the timer.
+//
+// Mechanic + scoring are driven by the CURRENT ROUND TYPE (state.currentRoundType),
+// never by the round's numeric position. Round types:
+//   classic  — first-to-buzz, steal on wrong (R1 params)
+//   picture  — same mechanic as classic, 2x baseline (R3 params)
+//   speed    — everyone answers in a window, faster correct scores more
+//   wager    — each player bets then answers (final)
 
 import type {
   GameState,
   Player,
   QuestionPublic,
   RevealResult,
-  RoundIndex,
+  RoundType,
   SpeedRoundAnswer,
 } from "@shared/game-state";
-import type { Question, RoundQuestions } from "@shared/pack-types";
+import type { Question, RoundPlan } from "@shared/pack-types";
 import {
   BUZZ_ANSWER_WINDOW_MS,
   BUZZ_OPEN_IDLE_MS,
   FINAL_ANSWER_WINDOW_MS,
   FINAL_WAGER_WINDOW_MS,
-  R2_WINDOW_MS,
   REVEAL_AUTO_ADVANCE_MS,
   ROUND_INTRO_AUTO_ADVANCE_MS,
   SCOREBOARD_AUTO_ADVANCE_MS,
@@ -28,8 +34,10 @@ import {
   TIEBREAKER_ANNOUNCE_MS,
   TIEBREAKER_SCOREBOARD_MS,
   TIEBREAKER_WINDOW_MS,
+  resolveRoundTimers,
+  type ResolvedRoundTimers,
   computeR2Score,
-  paramsForRound,
+  paramsForRoundType,
 } from "@shared/scoring";
 
 export interface EngineResult {
@@ -65,6 +73,36 @@ const ALL_TIMERS: string[] = [
   "AUTO_ADVANCE",
 ];
 
+// === round-type helpers ====================================================
+
+// Type of a round by its 1-based position. Defaults to "buzz" if out of
+// range (defensive; callers generally stay in bounds).
+export function roundTypeAt(plan: RoundPlan, round: number): RoundType {
+  return plan.rounds[round - 1]?.type ?? "buzz";
+}
+
+function questionsForRound(plan: RoundPlan, round: number): Question[] {
+  return plan.rounds[round - 1]?.questions ?? [];
+}
+
+// Resolves all timer windows for a given 1-based round from its authored
+// overrides + type defaults.
+function timersForRound(plan: RoundPlan, round: number): ResolvedRoundTimers {
+  const r = plan.rounds[round - 1];
+  const type = r?.type ?? "buzz";
+  return resolveRoundTimers(type, r);
+}
+
+// Reads the resolved timers off current state, falling back to the plan if
+// state doesn't carry them yet (e.g. a buzz arriving in the same tick).
+function currentTimers(state: GameState, plan: RoundPlan): ResolvedRoundTimers {
+  return state.roundTimers ?? timersForRound(plan, state.currentRound);
+}
+
+function isBuzzMechanic(type: RoundType): boolean {
+  return type === "buzz";
+}
+
 // === public API ============================================================
 
 // Begins the next question of the current round, OR rolls into the next round.
@@ -72,32 +110,43 @@ const ALL_TIMERS: string[] = [
 // and internally on START_GAME.
 export function advanceFromIntroOrReveal(
   state: GameState,
-  rounds: RoundQuestions,
+  plan: RoundPlan,
 ): EngineResult {
-  // ROUND_INTRO → first question of round (skip the old QUESTION_REVEAL gate;
-  // BUZZ_OPEN now carries both the question reveal animation and the buzz race).
+  const totalRounds = plan.rounds.length;
+
+  // ROUND_INTRO → first question of round. For wager rounds, enter the first
+  // wager directly instead of BUZZ_OPEN.
   if (state.phase === "ROUND_INTRO") {
-    return enterQuestionAndOpen(state, rounds, /* questionIndex */ 0);
+    if (state.currentRoundType === "wager") {
+      return enterFinalWager(state, plan, 0);
+    }
+    return enterQuestionAndOpen(state, plan, /* questionIndex */ 0);
   }
+
   // SCOREBOARD → next round intro
   if (state.phase === "SCOREBOARD") {
-    let nextRound = (state.currentRound + 1) as RoundIndex;
+    let nextRound = state.currentRound + 1;
     // Skip rounds with no questions.
-    while (nextRound <= 4 && listForRound(rounds, nextRound).length === 0) {
-      nextRound = (nextRound + 1) as RoundIndex;
+    while (nextRound <= totalRounds && questionsForRound(plan, nextRound).length === 0) {
+      nextRound += 1;
     }
-    if (nextRound > 4) {
-      return maybeEnterTiebreaker(state, rounds);
+    if (nextRound > totalRounds) {
+      return maybeEnterTiebreaker(state, plan);
     }
-    // Round 4 (final) enters via FINAL_WAGER, not ROUND_INTRO.
-    if (nextRound === 4) {
-      return enterFinalWager({ ...state, currentRound: 4 }, rounds);
+    const nextType = roundTypeAt(plan, nextRound);
+    // Wager rounds enter via FINAL_WAGER, not ROUND_INTRO.
+    if (nextType === "wager") {
+      return enterFinalWager(
+        { ...state, currentRound: nextRound, currentRoundType: nextType },
+        plan,
+      );
     }
     return {
       state: {
         ...state,
         phase: "ROUND_INTRO",
         currentRound: nextRound,
+        currentRoundType: nextType,
         questionIndex: 0,
         currentQuestion: undefined,
         buzzedPlayerId: undefined,
@@ -111,20 +160,21 @@ export function advanceFromIntroOrReveal(
       schedule: { name: "AUTO_ADVANCE", delayMs: ROUND_INTRO_AUTO_ADVANCE_MS, event: "AUTO_ADVANCE" },
     };
   }
+
   // REVEAL → next question, or round-end transition
   if (state.phase === "REVEAL") {
     const nextIndex = state.questionIndex + 1;
-    const list = listForRound(rounds, state.currentRound);
+    const list = questionsForRound(plan, state.currentRound);
     if (nextIndex < list.length) {
-      // Final round: each question gets its own wager phase, not BUZZ_OPEN.
-      if (state.currentRound === 4) {
-        return enterFinalWager(state, rounds, nextIndex);
+      // Wager round: each question gets its own wager phase, not BUZZ_OPEN.
+      if (state.currentRoundType === "wager") {
+        return enterFinalWager(state, plan, nextIndex);
       }
-      return enterQuestionAndOpen(state, rounds, nextIndex);
+      return enterQuestionAndOpen(state, plan, nextIndex);
     }
-    // End of this round. Final → WINNER. Otherwise → SCOREBOARD.
-    if (state.currentRound === 4) {
-      return maybeEnterTiebreaker(state, rounds);
+    // End of this round. Last round → tiebreaker check / WINNER. Else SCOREBOARD.
+    if (state.currentRound >= totalRounds) {
+      return maybeEnterTiebreaker(state, plan);
     }
     return {
       state: { ...state, phase: "SCOREBOARD", currentQuestion: undefined },
@@ -134,11 +184,11 @@ export function advanceFromIntroOrReveal(
   }
   // From BUZZ_OPEN with no buzzes, host can force a reveal → no scoring.
   if (state.phase === "BUZZ_OPEN") {
-    return enterReveal(state, rounds, null, null);
+    return enterReveal(state, plan, null, null);
   }
   // From ANSWER_LOCK, host can skip → reveal with no scoring.
   if (state.phase === "ANSWER_LOCK") {
-    return enterReveal(state, rounds, null, null);
+    return enterReveal(state, plan, null, null);
   }
   // Tiebreaker reveal → WINNER.
   if (state.phase === "TIEBREAKER_REVEAL") {
@@ -154,11 +204,11 @@ export function advanceFromIntroOrReveal(
   }
   // Tiebreaker announce → question (host skip).
   if (state.phase === "TIEBREAKER_ANNOUNCE") {
-    return enterTiebreakerQuestion(state, rounds);
+    return enterTiebreakerQuestion(state, plan);
   }
   // Tiebreaker question → resolve (host skip).
   if (state.phase === "TIEBREAKER_QUESTION") {
-    return resolveTiebreaker(state, rounds);
+    return resolveTiebreaker(state, plan);
   }
   // From FINAL_WAGER, host can skip → open the question for answering immediately.
   if (state.phase === "FINAL_WAGER") {
@@ -172,17 +222,19 @@ export function advanceFromIntroOrReveal(
   return { state };
 }
 
-// Player action: BUZZ. Only valid in BUZZ_OPEN for R1/R3 (rounds with
-// classic-mechanic). For R2, BUZZ is ignored (speed round uses ANSWER).
+// Player action: BUZZ. Only valid in BUZZ_OPEN for classic-mechanic rounds
+// (classic/picture). For speed/wager, BUZZ is ignored (they use ANSWER).
 export function handleBuzz(state: GameState, playerId: string): EngineResult {
   if (state.phase !== "BUZZ_OPEN") return { state };
-  if (state.currentRound === 2 || state.currentRound === 4) return { state };
+  if (!isBuzzMechanic(state.currentRoundType)) return { state };
   if (!state.players.some((p) => p.id === playerId)) return { state };
   if (state.lockedOutPlayerIds.includes(playerId)) return { state };
   if (state.buzzedPlayerId) return { state };
   // First valid buzz wins. Lock the question to this player; start answer timer.
   const isSteal = state.lockedOutPlayerIds.length > 0;
-  const windowMs = isSteal ? STEAL_ANSWER_WINDOW_MS : BUZZ_ANSWER_WINDOW_MS;
+  const answerMs = state.roundTimers?.answerMs ?? BUZZ_ANSWER_WINDOW_MS;
+  const stealMs = state.roundTimers?.stealMs ?? STEAL_ANSWER_WINDOW_MS;
+  const windowMs = isSteal ? stealMs : answerMs;
   return {
     state: {
       ...state,
@@ -199,10 +251,10 @@ export function handleBuzz(state: GameState, playerId: string): EngineResult {
   };
 }
 
-// Player action: ANSWER. Behavior depends on phase + round.
+// Player action: ANSWER. Behavior depends on phase + round type.
 export function handleAnswer(
   state: GameState,
-  rounds: RoundQuestions,
+  plan: RoundPlan,
   playerId: string,
   choice: 0 | 1 | 2 | 3,
 ): EngineResult {
@@ -210,13 +262,13 @@ export function handleAnswer(
   if (state.currentQuestion && choice >= state.currentQuestion.answers.length) {
     return { state };
   }
-  // R1/R3 ANSWER_LOCK: only the buzzer can answer.
-  if (state.phase === "ANSWER_LOCK" && (state.currentRound === 1 || state.currentRound === 3)) {
+  // Classic/picture ANSWER_LOCK: only the buzzer can answer.
+  if (state.phase === "ANSWER_LOCK" && isBuzzMechanic(state.currentRoundType)) {
     if (state.buzzedPlayerId !== playerId) return { state };
-    return resolveBuzzAnswer(state, rounds, playerId, choice);
+    return resolveBuzzAnswer(state, plan, playerId, choice);
   }
-  // R2 BUZZ_OPEN: anyone can answer at most once.
-  if (state.phase === "BUZZ_OPEN" && state.currentRound === 2) {
+  // Speed BUZZ_OPEN: anyone can answer at most once.
+  if (state.phase === "BUZZ_OPEN" && state.currentRoundType === "speed") {
     const prior = state.speedRoundAnswers?.[playerId];
     if (prior) return { state };
     const ts = Date.now();
@@ -228,13 +280,13 @@ export function handleAnswer(
     if (allAnswered) {
       return resolveSpeedRound(
         { ...state, speedRoundAnswers: next },
-        rounds,
+        plan,
       );
     }
     return { state: { ...state, speedRoundAnswers: next } };
   }
-  // Final ANSWER_LOCK: collect from each player.
-  if (state.phase === "ANSWER_LOCK" && state.currentRound === 4) {
+  // Wager ANSWER_LOCK: collect from each player.
+  if (state.phase === "ANSWER_LOCK" && state.currentRoundType === "wager") {
     const prior = state.speedRoundAnswers?.[playerId];
     if (prior) return { state };
     const ts = Date.now();
@@ -244,7 +296,7 @@ export function handleAnswer(
     };
     const allAnswered = state.players.every((p) => next[p.id] != null);
     if (allAnswered) {
-      return resolveFinalAnswer({ ...state, speedRoundAnswers: next }, rounds);
+      return resolveFinalAnswer({ ...state, speedRoundAnswers: next }, plan);
     }
     return { state: { ...state, speedRoundAnswers: next } };
   }
@@ -260,7 +312,7 @@ export function handleAnswer(
     };
     const allAnswered = state.tiebreakerPlayerIds.every((id) => next[id] != null);
     if (allAnswered) {
-      return resolveTiebreaker({ ...state, speedRoundAnswers: next }, rounds);
+      return resolveTiebreaker({ ...state, speedRoundAnswers: next }, plan);
     }
     return { state: { ...state, speedRoundAnswers: next } };
   }
@@ -289,42 +341,39 @@ export function handleWager(
 // Server-fired event: a scheduled timer reached its deadline.
 export function handleTimerExpired(
   state: GameState,
-  rounds: RoundQuestions,
+  plan: RoundPlan,
   event: TimerEvent,
 ): EngineResult {
   switch (event) {
     case "BUZZ_OPEN_IDLE":
       // No one buzzed in time → reveal with no scoring.
       if (state.phase !== "BUZZ_OPEN") return { state };
-      return enterReveal(state, rounds, null, null);
+      return enterReveal(state, plan, null, null);
     case "BUZZ_ANSWER_WINDOW":
       // Buzzer didn't answer in time → counts as wrong (can be stolen).
       if (state.phase !== "ANSWER_LOCK") return { state };
-      if (state.currentRound !== 1 && state.currentRound !== 3) return { state };
-      return openSteal(state, rounds);
+      if (!isBuzzMechanic(state.currentRoundType)) return { state };
+      return openSteal(state, plan);
     case "STEAL_ANSWER_WINDOW":
       // Stealer didn't answer in time → treat as wrong, allow further steals.
       if (state.phase !== "ANSWER_LOCK") return { state };
-      return openSteal(state, rounds);
+      return openSteal(state, plan);
     case "R2_WINDOW":
       // Speed round window over → score whoever answered.
-      if (state.phase !== "BUZZ_OPEN" || state.currentRound !== 2) return { state };
-      return resolveSpeedRound(state, rounds);
+      if (state.phase !== "BUZZ_OPEN" || state.currentRoundType !== "speed") return { state };
+      return resolveSpeedRound(state, plan);
     case "FINAL_WAGER_WINDOW":
       // Auto-zero any wagers not submitted, then proceed.
       if (state.phase !== "FINAL_WAGER") return { state };
       return autoCompleteFinalWagers(state);
     case "FINAL_ANSWER_WINDOW":
       // Auto-resolve final answers (any non-answers counted as 'no answer' → wrong).
-      if (state.phase !== "ANSWER_LOCK" || state.currentRound !== 4) return { state };
-      return resolveFinalAnswer(state, rounds);
+      if (state.phase !== "ANSWER_LOCK" || state.currentRoundType !== "wager") return { state };
+      return resolveFinalAnswer(state, plan);
     case "AUTO_ADVANCE":
       // Auto-advance from ROUND_INTRO, REVEAL, or SCOREBOARD.
       if (state.phase === "ROUND_INTRO" || state.phase === "REVEAL" || state.phase === "SCOREBOARD") {
-        if (state.phase === "SCOREBOARD" && state.currentRound === 3) {
-          return enterFinalWager(state, rounds);
-        }
-        return advanceFromIntroOrReveal(state, rounds);
+        return advanceFromIntroOrReveal(state, plan);
       }
       if (state.phase === "TIEBREAKER_REVEAL") {
         return { state: { ...state, phase: "WINNER" }, clear: ALL_TIMERS };
@@ -339,21 +388,14 @@ export function handleTimerExpired(
       };
     case "TIEBREAKER_ANNOUNCE":
       if (state.phase !== "TIEBREAKER_ANNOUNCE") return { state };
-      return enterTiebreakerQuestion(state, rounds);
+      return enterTiebreakerQuestion(state, plan);
     case "TIEBREAKER_WINDOW":
       if (state.phase !== "TIEBREAKER_QUESTION") return { state };
-      return resolveTiebreaker(state, rounds);
+      return resolveTiebreaker(state, plan);
   }
 }
 
 // === internal helpers ======================================================
-
-function listForRound(rounds: RoundQuestions, round: RoundIndex): Question[] {
-  if (round === 1) return rounds.r1;
-  if (round === 2) return rounds.r2;
-  if (round === 3) return rounds.r3;
-  return rounds.final;
-}
 
 // Returns the display index of the correct answer given the shuffle map.
 function shuffledCorrect(state: GameState, originalCorrect: number): number {
@@ -364,9 +406,9 @@ function shuffledCorrect(state: GameState, originalCorrect: number): number {
 
 function getCurrentQuestion(
   state: GameState,
-  rounds: RoundQuestions,
+  plan: RoundPlan,
 ): Question | null {
-  const list = listForRound(rounds, state.currentRound);
+  const list = questionsForRound(plan, state.currentRound);
   return list[state.questionIndex] ?? null;
 }
 
@@ -393,15 +435,16 @@ function toPublic(q: Question): { pub: QuestionPublic; answerMap: number[] } {
 // staggered Framer Motion entrances; meanwhile buzzes are immediately valid.
 function enterQuestionAndOpen(
   state: GameState,
-  rounds: RoundQuestions,
+  plan: RoundPlan,
   questionIndex: number,
 ): EngineResult {
-  const list = listForRound(rounds, state.currentRound);
+  const totalRounds = plan.rounds.length;
+  const list = questionsForRound(plan, state.currentRound);
   const q = list[questionIndex];
   if (!q) {
     // Fall through to round end if asked for a non-existent question.
-    if (state.currentRound === 4) {
-      return maybeEnterTiebreaker(state, rounds);
+    if (state.currentRound >= totalRounds) {
+      return maybeEnterTiebreaker(state, plan);
     }
     return {
       state: { ...state, phase: "SCOREBOARD", currentQuestion: undefined },
@@ -410,8 +453,9 @@ function enterQuestionAndOpen(
     };
   }
 
-  const isSpeed = state.currentRound === 2;
-  const windowMs = isSpeed ? R2_WINDOW_MS : BUZZ_OPEN_IDLE_MS;
+  const timers = timersForRound(plan, state.currentRound);
+  const isSpeed = state.currentRoundType === "speed";
+  const windowMs = isSpeed ? timers.answerMs : timers.buzzOpenMs;
   const timerName = isSpeed ? "R2_WINDOW" : "BUZZ_OPEN_IDLE";
   const timerEvent = timerName;
 
@@ -424,6 +468,7 @@ function enterQuestionAndOpen(
       questionIndex,
       currentQuestion: pub,
       answerMap,
+      roundTimers: timers,
       buzzedPlayerId: undefined,
       lockedOutPlayerIds: [],
       speedRoundAnswers: undefined,
@@ -438,13 +483,13 @@ function enterQuestionAndOpen(
 
 function resolveBuzzAnswer(
   state: GameState,
-  rounds: RoundQuestions,
+  plan: RoundPlan,
   playerId: string,
   choice: 0 | 1 | 2 | 3,
 ): EngineResult {
-  const q = getCurrentQuestion(state, rounds);
+  const q = getCurrentQuestion(state, plan);
   if (!q) return { state };
-  const params = paramsForRound(state.currentRound);
+  const params = paramsForRoundType(state.currentRoundType);
   if (!params) return { state };
   const correct = (state.answerMap?.[choice] ?? choice) === q.correct;
   const isSteal = state.lockedOutPlayerIds.length > 0;
@@ -464,7 +509,7 @@ function resolveBuzzAnswer(
     } else {
       deltas[playerId] = params.baseline;
     }
-    return enterReveal(state, rounds, shuffledCorrect(state, q.correct), deltas, {
+    return enterReveal(state, plan, shuffledCorrect(state, q.correct), deltas, {
       buzzedPlayerId: playerId,
       buzzedAnswer: choice,
       buzzedCorrect: true,
@@ -478,14 +523,14 @@ function resolveBuzzAnswer(
       p.id === playerId ? { ...p, score: p.score - params.stealWrongPenalty } : p,
     );
     const wrongAnswers = [...(state.wrongAnswers ?? []), choice];
-    return openSteal({ ...state, players, wrongAnswers }, rounds);
+    return openSteal({ ...state, players, wrongAnswers }, plan);
   }
   // Original buzzer wrong: open steal window for everyone else.
   const wrongAnswers = [...(state.wrongAnswers ?? []), choice];
-  return openSteal({ ...state, wrongAnswers }, rounds);
+  return openSteal({ ...state, wrongAnswers }, plan);
 }
 
-function openSteal(state: GameState, rounds: RoundQuestions): EngineResult {
+function openSteal(state: GameState, plan: RoundPlan): EngineResult {
   // Lock out the player who just buzzed (or who was holding the lock on timeout).
   const originalId = state.buzzedPlayerId ?? state.lockedOutPlayerIds[0];
   const lockedOut = originalId
@@ -497,34 +542,36 @@ function openSteal(state: GameState, rounds: RoundQuestions): EngineResult {
   if (allLockedOut) {
     const deltas: Record<string, number> = {};
     for (const p of state.players) deltas[p.id] = 0;
-    return enterReveal(state, rounds, shuffledCorrect(state, getCurrentQuestion(state, rounds)?.correct ?? 0), deltas, {
+    return enterReveal(state, plan, shuffledCorrect(state, getCurrentQuestion(state, plan)?.correct ?? 0), deltas, {
       buzzedPlayerId: originalId,
       buzzedAnswer: undefined,
       buzzedCorrect: false,
     });
   }
 
+  const buzzOpenMs = state.roundTimers?.buzzOpenMs ?? BUZZ_OPEN_IDLE_MS;
   return {
     state: {
       ...state,
       phase: "BUZZ_OPEN",
       buzzedPlayerId: undefined,
       lockedOutPlayerIds: lockedOut,
-      buzzWindowEndsAt: Date.now() + BUZZ_OPEN_IDLE_MS,
+      buzzWindowEndsAt: Date.now() + buzzOpenMs,
     },
     clear: ["BUZZ_ANSWER_WINDOW"],
     schedule: {
       name: "BUZZ_OPEN_IDLE",
-      delayMs: BUZZ_OPEN_IDLE_MS,
+      delayMs: buzzOpenMs,
       event: "BUZZ_OPEN_IDLE",
     },
   };
 }
 
-function resolveSpeedRound(state: GameState, rounds: RoundQuestions): EngineResult {
-  const q = getCurrentQuestion(state, rounds);
+function resolveSpeedRound(state: GameState, plan: RoundPlan): EngineResult {
+  const q = getCurrentQuestion(state, plan);
   if (!q) return { state };
-  const startedAt = (state.buzzWindowEndsAt ?? Date.now()) - R2_WINDOW_MS;
+  const windowMs = currentTimers(state, plan).answerMs;
+  const startedAt = (state.buzzWindowEndsAt ?? Date.now()) - windowMs;
   const deltas: Record<string, number> = {};
   for (const p of state.players) {
     const ans = state.speedRoundAnswers?.[p.id];
@@ -533,13 +580,13 @@ function resolveSpeedRound(state: GameState, rounds: RoundQuestions): EngineResu
       continue;
     }
     const elapsed = ans.timestamp - startedAt;
-    deltas[p.id] = computeR2Score((state.answerMap?.[ans.choice] ?? ans.choice) === q.correct, elapsed);
+    deltas[p.id] = computeR2Score((state.answerMap?.[ans.choice] ?? ans.choice) === q.correct, elapsed, windowMs);
   }
-  return enterReveal(state, rounds, shuffledCorrect(state, q.correct), deltas);
+  return enterReveal(state, plan, shuffledCorrect(state, q.correct), deltas);
 }
 
-function resolveFinalAnswer(state: GameState, rounds: RoundQuestions): EngineResult {
-  const q = getCurrentQuestion(state, rounds);
+function resolveFinalAnswer(state: GameState, plan: RoundPlan): EngineResult {
+  const q = getCurrentQuestion(state, plan);
   if (!q) return { state };
   const deltas: Record<string, number> = {};
   for (const p of state.players) {
@@ -551,25 +598,25 @@ function resolveFinalAnswer(state: GameState, rounds: RoundQuestions): EngineRes
     }
     deltas[p.id] = (state.answerMap?.[ans.choice] ?? ans.choice) === q.correct ? wager : -wager;
   }
-  return enterReveal(state, rounds, shuffledCorrect(state, q.correct), deltas);
+  return enterReveal(state, plan, shuffledCorrect(state, q.correct), deltas);
 }
 
 function enterReveal(
   state: GameState,
-  rounds: RoundQuestions,
+  plan: RoundPlan,
   correctIndex: number | null,
   deltas: Record<string, number> | null,
   extra?: Partial<RevealResult>,
 ): EngineResult {
   const safeDeltas: Record<string, number> = deltas ?? {};
   // Always resolve the correct answer so the reveal screen can highlight it.
-  const resolvedCorrect = correctIndex ?? shuffledCorrect(state, getCurrentQuestion(state, rounds)?.correct ?? -1);
-  // Apply deltas to player scores. Final round clamps at 0 (no negative scores).
-  const isFinal = state.currentRound === 4;
+  const resolvedCorrect = correctIndex ?? shuffledCorrect(state, getCurrentQuestion(state, plan)?.correct ?? -1);
+  // Apply deltas to player scores. Wager round clamps at 0 (no negative scores).
+  const isWager = state.currentRoundType === "wager";
   const players: Player[] = state.players.map((p) => {
     const d = safeDeltas[p.id] ?? 0;
     let next = p.score + d;
-    if (isFinal && next < 0) next = 0;
+    if (isWager && next < 0) next = 0;
     return { ...p, score: next };
   });
   const reveal: RevealResult = {
@@ -577,8 +624,6 @@ function enterReveal(
     scoreDeltas: safeDeltas,
     ...extra,
   };
-  // Resolve current question to see if we should fall through to next phase later.
-  void rounds;
   return {
     state: {
       ...state,
@@ -593,30 +638,32 @@ function enterReveal(
 }
 
 function enterFinalQuestion(state: GameState): EngineResult {
+  const answerMs = state.roundTimers?.answerMs ?? FINAL_ANSWER_WINDOW_MS;
   return {
     state: {
       ...state,
       phase: "ANSWER_LOCK",
       speedRoundAnswers: {},
-      buzzWindowEndsAt: Date.now() + FINAL_ANSWER_WINDOW_MS,
+      buzzWindowEndsAt: Date.now() + answerMs,
     },
     clear: ALL_TIMERS,
     schedule: {
       name: "FINAL_ANSWER_WINDOW",
-      delayMs: FINAL_ANSWER_WINDOW_MS,
+      delayMs: answerMs,
       event: "FINAL_ANSWER_WINDOW",
     },
   };
 }
 
-// FINAL_WAGER entry. Used for both R3→R4 transition and per-question wagers
-// inside R4. Each final question gets a fresh wager round.
+// FINAL_WAGER entry. Used both for entering a wager round and for per-question
+// wagers inside it. Each wager question gets a fresh wager round.
 export function enterFinalWager(
   state: GameState,
-  rounds: RoundQuestions,
+  plan: RoundPlan,
   index: number = 0,
 ): EngineResult {
-  const q = rounds.final[index];
+  const list = questionsForRound(plan, state.currentRound);
+  const q = list[index];
   if (!q) {
     return { state: { ...state, phase: "WINNER" }, clear: ALL_TIMERS };
   }
@@ -624,27 +671,28 @@ export function enterFinalWager(
   const players = state.players.map((p) =>
     p.score < 100 ? { ...p, score: Math.max(50, p.score + 50) } : p,
   );
+  const timers = timersForRound(plan, state.currentRound);
   const { pub: finalPub, answerMap: finalAnswerMap } = toPublic(q);
   return {
     state: {
       ...state,
       players,
       phase: "FINAL_WAGER",
-      currentRound: 4,
       questionIndex: index,
       currentQuestion: finalPub,
       answerMap: finalAnswerMap,
+      roundTimers: timers,
       wagers: {},
       speedRoundAnswers: {},
       lockedOutPlayerIds: [],
       buzzedPlayerId: undefined,
-      buzzWindowEndsAt: Date.now() + FINAL_WAGER_WINDOW_MS,
+      buzzWindowEndsAt: Date.now() + timers.wagerMs,
       lastReveal: undefined,
     },
     clear: ALL_TIMERS,
     schedule: {
       name: "FINAL_WAGER_WINDOW",
-      delayMs: FINAL_WAGER_WINDOW_MS,
+      delayMs: timers.wagerMs,
       event: "FINAL_WAGER_WINDOW",
     },
   };
@@ -660,8 +708,8 @@ function autoCompleteFinalWagers(state: GameState): EngineResult {
 
 // === Tiebreaker logic ======================================================
 
-function maybeEnterTiebreaker(state: GameState, rounds: RoundQuestions): EngineResult {
-  if (!rounds.tiebreaker) {
+function maybeEnterTiebreaker(state: GameState, plan: RoundPlan): EngineResult {
+  if (!plan.tiebreaker) {
     return { state: { ...state, phase: "WINNER" }, clear: ALL_TIMERS };
   }
   const sorted = [...state.players].sort((a, b) => b.score - a.score);
@@ -683,8 +731,8 @@ function maybeEnterTiebreaker(state: GameState, rounds: RoundQuestions): EngineR
   };
 }
 
-function enterTiebreakerQuestion(state: GameState, rounds: RoundQuestions): EngineResult {
-  const q = rounds.tiebreaker;
+function enterTiebreakerQuestion(state: GameState, plan: RoundPlan): EngineResult {
+  const q = plan.tiebreaker;
   if (!q) return { state: { ...state, phase: "WINNER" }, clear: ALL_TIMERS };
   const { pub, answerMap } = toPublic(q);
   return {
@@ -701,8 +749,8 @@ function enterTiebreakerQuestion(state: GameState, rounds: RoundQuestions): Engi
   };
 }
 
-function resolveTiebreaker(state: GameState, rounds: RoundQuestions): EngineResult {
-  const q = rounds.tiebreaker;
+function resolveTiebreaker(state: GameState, plan: RoundPlan): EngineResult {
+  const q = plan.tiebreaker;
   if (!q) return { state: { ...state, phase: "WINNER" }, clear: ALL_TIMERS };
   const tiedIds = state.tiebreakerPlayerIds ?? [];
   const startedAt = (state.buzzWindowEndsAt ?? Date.now()) - TIEBREAKER_WINDOW_MS;
@@ -712,7 +760,7 @@ function resolveTiebreaker(state: GameState, rounds: RoundQuestions): EngineResu
     const ans = state.speedRoundAnswers?.[id];
     if (!ans) continue;
     const elapsed = ans.timestamp - startedAt;
-    deltas[id] = computeR2Score((state.answerMap?.[ans.choice] ?? ans.choice) === q.correct, elapsed);
+    deltas[id] = computeR2Score((state.answerMap?.[ans.choice] ?? ans.choice) === q.correct, elapsed, TIEBREAKER_WINDOW_MS);
   }
   // Apply deltas.
   const players = state.players.map((p) => ({ ...p, score: p.score + (deltas[p.id] ?? 0) }));

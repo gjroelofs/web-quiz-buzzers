@@ -75,7 +75,7 @@ export function FinalWagerScreen({ state }: Props) {
 
       {state.buzzWindowEndsAt && (
         <div className="mt-6 w-80">
-          <CountdownBar endsAt={state.buzzWindowEndsAt} totalMs={FINAL_WAGER_WINDOW_MS} paused={state.paused} />
+          <CountdownBar endsAt={state.buzzWindowEndsAt} totalMs={state.roundTimers?.wagerMs ?? FINAL_WAGER_WINDOW_MS} paused={state.paused} />
         </div>
       )}
 
